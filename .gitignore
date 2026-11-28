@@ -1,0 +1,73 @@
+# --- ESP-IDF build output and generated configuration ---
+/build/
+/build_*/
+/cmake-build-*/
+sdkconfig
+sdkconfig.old
+/managed_components/
+/dist/
+*.elf
+*.map
+
+# --- Host-test build output (keep test sources tracked) ---
+/test_host_build/
+/host_test/build/
+build_host/
+
+# --- Tool caches and generated IDE data ---
+.cache/
+.ccls-cache/
+compile_commands.json
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# --- Editor / machine-specific settings (e.g. .vscode/settings.json holds local SDK paths) ---
+.vscode/
+.idea/
+*.code-workspace
+*.swp
+*~
+.DS_Store
+
+# --- Local overrides, credentials and secrets ---
+sdkconfig.local
+sdkconfig.*.local
+*.local
+.env
+.env.*
+secrets/
+credentials/
+*.secret
+*.secrets
+*.credentials
+*.key
+*.p12
+*.pfx
+*.jks
+*.psk
+mqtt_*.conf
+wifi_*.conf
+
+# --- Device dumps and generated flash images ---
+*.nvs.bin
+nvs_dump*
+flash_dump*
+/nvs_data*.bin
+
+# --- Logs ---
+*.log
+monitor_*.txt
+
+# --- Intentionally TRACKED (do not ignore) ---
+# sdkconfig.defaults, sdkconfig.defaults.*   reproducible configuration
+# dependencies.lock                          pinned managed-component versions
+# idf_component.yml                          component manifests
+# partitions*.csv                            partition tables
+# CMakeLists.txt, Kconfig.projbuild          build definition
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+!dependencies.lock
+!idf_component.yml
+!partitions*.csv
