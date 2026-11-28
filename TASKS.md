@@ -13,9 +13,11 @@ Derived from `PLAN.md` §9 (milestones M0–M6). `PLAN.md` is authoritative; thi
 
 Evidence levels: **R** reviewed only · **H** host-tested / target-built · **T** hardware-verified on the real ESP32. Each task states the level required for `Verified`.
 
+Git: only the user commits (`AGENTS.md` §10). Where a criterion says a file is "tracked-ready", it means the file exists in the working tree, is not matched by `.gitignore`, and is listed in the task report for the user to commit. Agents never commit.
+
 Task fields: **Depends** (task IDs that must be at least `Implemented`, unless stated), **Decisions** (entries in `DECISIONS.md` that must be settled), **Acceptance** (minimum, from `PLAN.md`), **Evidence** (filled in by the agent; empty until work is done).
 
-As of this file's creation, **no task has been started**; every task is `Pending`. Nothing in the repository has been built or run.
+Task statuses below are authoritative; the evidence recorded in each task is the only basis for `Implemented`/`Verified`.
 
 ---
 
@@ -24,33 +26,50 @@ As of this file's creation, **no task has been started**; every task is `Pending
 Gate (PLAN §9): reproducible build and flash, boot log, native console responds; board mapping tests pass.
 
 ### M0.1 Record the toolchain baseline
-- **Status:** Pending
+- **Status:** Verified (2026-11-28)
 - **Depends:** —
 - **Decisions:** D-001
 - **Acceptance:**
-  - In an activated shell, `idf.py --version`, the compiler version, CMake, Ninja, Python and Git versions are captured and recorded in `README.md` and `DECISIONS.md` D-001.
-  - Confirms that the installed SDK is exactly v6.1.1; no software was installed or switched.
+  - In an activated shell, `idf.py --version`, the compiler version, CMake, Ninja, Python and Git versions are captured and recorded in `README.md` and `DECISIONS.md` D-001. — **Met.**
+  - Confirms that the installed SDK is exactly v6.1.1; no software was installed or switched. — **Met.**
 - **Verify at:** H
-- **Evidence:** —
+- **Evidence (2026-11-28, evidence level H — commands executed; nothing installed, changed, fetched, built or flashed):**
+  - Shell used: `bash -c '. ~/.espressif/tools/activate_idf_v6.1.1.sh; ...'` run from `/tmp` (activation script read first; it only sets environment variables and PATH). Activation exit code 0; reported "You are now using IDF version 6.1.1".
+  - `idf.py --version` → `ESP-IDF v6.1.1`; `IDF_VERSION=6.1.1`; `git -C $IDF_PATH describe --tags` → `v6.1.1`.
+  - `xtensa-esp32-elf-g++ --version` → `xtensa-esp-elf-g++ (crosstool-NG esp-15.2.0_20251204) 15.2.0`; `-dumpmachine` → `xtensa-esp-elf`.
+  - `cmake --version` → `cmake version 3.30.5` (`/usr/bin/cmake`); `ninja --version` → `1.12.1` (IDF tools dir); `python --version` → `Python 3.12.3` (IDF venv); `git --version` → `git version 2.43.0`; `esptool version` → `esptool v5.7.0`.
+  - `python $IDF_PATH/tools/idf_tools.py check-python-dependencies` → exit 0, "Python requirements are satisfied."
+  - Scratch output files written only to `/tmp`. `git status` afterwards showed only documentation edits.
+  - Not done (out of scope for M0.1): no project created, no build, no managed-component fetch, no hardware access.
+  - Observations: `esptool.py` is a deprecated wrapper (use `esptool`); CMake comes from the system, not the IDF tools directory; the IDF build's C++ standard is still to be determined in M0.2 (OQ-010); `IDF_COMPONENT_LOCAL_STORAGE_URL` is set by activation (V-008, untested).
 
 ### M0.2 Create the native C++ project skeleton
-- **Status:** Pending
-- **Depends:** M0.1
-- **Decisions:** OQ-010, OQ-011, D-003
+- **Status:** Verified (2026-11-28; evidence level H — built, not flashed)
+- **Depends:** M0.1. The partition-table step needs the flash size from M0.6, which may (and preferably should) be done first; if M0.6 has not been done, M0.2 must not select a partition table or flash size and must ask the user. (M0.6 was done first: 4 MB.)
+- **Decisions:** C-029 (exceptions and RTTI off; SDK default C++ standard to be recorded), C-030 (no OTA; layout from M0.6 flash size), D-003
 - **Acceptance:**
-  - Minimal ESP-IDF project (CMake, `main` component, `app_main` that logs a startup banner with tag `APP`) for target `esp32`, native C++, no Arduino.
-  - `sdkconfig.defaults` committed; `sdkconfig` not committed; chosen C++ settings and partition table recorded in `DECISIONS.md`.
-  - `idf.py set-target esp32 && idf.py build` succeeds from a clean checkout; the exact commands and result are recorded in `README.md`.
-  - No empty component directories or stubs.
+  - Minimal ESP-IDF project (CMake, `main` component, `app_main` that logs a startup banner with tag `APP`) for target `esp32`, native C++, no Arduino. — **Met** (builds; the banner has **not** been run on the board, that is M0.7).
+  - `sdkconfig.defaults` is tracked-ready; generated `sdkconfig` is git-ignored; chosen C++ settings and partition table (single-app, no OTA slots per C-030; sized from the flash size read in M0.6) recorded in `DECISIONS.md`. — **Met** (C-029, C-031, P-021, V-011).
+  - `idf.py set-target esp32 && idf.py build` succeeds from a clean working tree (no `build/` or `sdkconfig`); the exact commands and result are recorded in `README.md`. — **Met.**
+  - No empty component directories or stubs. — **Met** (`find` for empty directories outside `build/` and `.git` returned nothing; no `idf_component.yml`, no extra components).
 - **Verify at:** H
-- **Evidence:** —
+- **Files created (for the user to commit):** `CMakeLists.txt`, `main/CMakeLists.txt`, `main/main.cpp`, `partitions.csv`, `sdkconfig.defaults`. Generated and git-ignored: `build/`, `sdkconfig`.
+- **Evidence (2026-11-28, evidence level H — executed on host; nothing flashed, no managed component involved, no network access needed):**
+  - Preconditions checked: no `build/` or `sdkconfig` existed. Shell: `bash` after `. ~/.espressif/tools/activate_idf_v6.1.1.sh`.
+  - `idf.py set-target esp32` → exit 0 ("Set Target to: esp32, new sdkconfig will be created"; CMake configuring/generating succeeded). The component list contained only SDK components plus `main`.
+  - `idf.py build` → exit 0, 1038 build steps; "Successfully created ESP32 image"; `wroom_io_controller.bin binary size 0x22ba0 bytes. Smallest app partition is 0x200000 bytes. 0x1dd460 bytes (93%) free.` Zero lines containing `warning:` in the build log (only Kconfig NOTE lines from SDK files). This is the size of a trivial app, not a prediction for the final firmware.
+  - Generated `sdkconfig` contains: `CONFIG_IDF_TARGET="esp32"`, `CONFIG_ESPTOOLPY_FLASHSIZE="4MB"`, `CONFIG_PARTITION_TABLE_CUSTOM=y`, `CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"`, `# CONFIG_COMPILER_CXX_EXCEPTIONS is not set`, `# CONFIG_COMPILER_CXX_RTTI is not set`, `CONFIG_ESP32_REV_MIN_0=y`, `CONFIG_FREERTOS_HZ=100`.
+  - Actual compiler flags for `main/main.cpp` (from `build/compile_commands.json` and `build/toolchain/cxxflags`): `-std=gnu++26 -fno-exceptions -fno-rtti -Wall -Werror -Og`. (-Werror is on, so the code is warning-free by construction.)
+  - Partition table decoded with `gen_esp32part.py`: `nvs 0x9000 64K`, `phy_init 0x19000 4K`, `factory 0x20000 2M`.
+  - `git status`: new untracked files are exactly those listed above; `build/`, `sdkconfig` and `.vscode/` are ignored; no `dependencies.lock` was generated (no managed dependencies yet).
+  - Not done: no flashing, no run of the banner, no managed-component fetch (M0.3), no host test (M0.4).
 
 ### M0.3 Resolve and pin managed dependencies
 - **Status:** Pending
 - **Depends:** M0.2
 - **Decisions:** D-002, OQ-001
 - **Acceptance:**
-  - `espressif/mqtt`, `espressif/cjson` and `espressif/network_provisioning` (plus its transitive dependencies) resolve and build in the project, with versions pinned and `dependencies.lock` committed. Only dependencies actually needed so far are added; if a dependency is not yet needed by a task, resolution is checked in a scratch location outside the repo or deferred and noted.
+  - `espressif/mqtt`, `espressif/cjson` and `espressif/network_provisioning` (plus its transitive dependencies) resolve and build in the project, with versions pinned and `dependencies.lock` tracked-ready (present, not ignored). Only dependencies actually needed so far are added; if a dependency is not yet needed by a task, resolution is checked in a scratch location outside the repo or deferred and noted.
   - The relevant public headers (`mqtt_client.h`, `cJSON.h`, `network_provisioning/*.h`) are inspected and the signatures later tasks depend on are recorded in `DECISIONS.md` (verified facts).
   - Any registry/offline problem (V-008) is reported to the user rather than worked around by changing their environment.
 - **Verify at:** H
@@ -80,23 +99,31 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 - **Evidence:** —
 
 ### M0.6 Identify the physical board and chip
-- **Status:** Pending
-- **Depends:** M0.2
-- **Decisions:** D-003, P-001, OQ-011
+- **Status:** Verified (2026-11-28)
+- **Depends:** M0.1 only. May be performed **before M0.2** so that flash capacity is known before the partition table is selected. It needs no project; it uses the esptool already installed with the SDK.
+- **Decisions:** D-003, P-001, C-030
 - **Acceptance:**
-  - With user-approved read-only commands (e.g. `esptool chip-id`/`flash-id` equivalents of the v6.1.1 tool), the chip type and revision, flash size, MAC-derived info (not recorded if sensitive), and USB-UART bridge are recorded.
-  - Serial device name is documented generically (not a machine-specific path in committed files).
-  - D-003 updated from "pending" to confirmed or contradicted.
+  - With user-approved read-only commands, the chip type and revision, flash size and USB-UART bridge are recorded (MAC address deliberately not recorded). — **Met.**
+  - Serial device is documented generically (no machine-specific path in tracked files). — **Met.**
+  - D-003 updated from "pending" to confirmed or contradicted. — **Met** (chip confirmed; module/board identity remains for M0.8, see D-003).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-11-28, evidence level T — executed against the real board; user approved read-only access and supplied the port):**
+  - Port `/dev/ttyUSB0` (user-supplied; runtime detail only), mode `crw-rw---- root:dialout`, user is in `dialout`. udev properties: Silicon Labs CP2102 USB-to-UART bridge, USB ID `10c4:ea60`, driver `cp210x`.
+  - `esptool --port /dev/ttyUSB0 chip-id` (esptool v5.7.0) → exit 0: `Detecting chip type... ESP32`; `Chip type: ESP32-D0WDQ6 (revision v1.0)`; features `Wi-Fi, BT, Dual Core, 240MHz, Vref calibration in eFuse, Coding Scheme None`; crystal 40 MHz. (esptool notes "ESP32 has no chip ID" and reads the MAC instead; the MAC is not recorded.)
+  - `esptool --port /dev/ttyUSB0 flash-id` → exit 0: flash manufacturer ID `5e`, device `4016`, **detected flash size 4MB**, flash voltage set by strapping pin 3.3 V.
+  - Only the read-only subcommands `chip-id` and `flash-id` were run. esptool uploads its RAM stub and ends with a "Hard resetting via RTS pin", so the board was **reset** twice; nothing was written to or erased from flash (no `write-flash`, `erase-flash`, `erase-region`, eFuse commands).
+  - SDK support check (reviewed, not built): `components/esp_hw_support/port/esp32/Kconfig.hw_support` offers minimum-revision choices v0.0 … v3.1 with default `ESP32_REV_MIN_0`; `COMPATIBILITY.md` lists ESP32 v1.0 as supported.
+  - Not determined by these commands: the module marking (WROOM-32 vs other), the pin-label layout, and whether the board is the 30-pin variant — visual/user confirmation is M0.8.
 
-### M0.7 Flash, boot log and responsive console on target
+### M0.7 Minimal native UART console, flash and boot log on target
 - **Status:** Pending
 - **Depends:** M0.2, M0.6
 - **Decisions:** — (flashing requires user approval for the session)
+- **Scope:** implement the minimal native console in firmware (`esp_console` REPL on UART0, using the verified v6.1.1 API, e.g. `esp_console_new_repl_uart` and its Kconfig/console settings), then build, flash and run it. Only the SDK's built-in `help` command is registered; no application commands yet. Header and Kconfig names are verified against the installed SDK first.
 - **Acceptance:**
-  - `idf.py -p <PORT> flash monitor` flashes the M0.2 image reproducibly; boot log captured (attached or quoted in the task evidence).
-  - Minimal native console (`esp_console` REPL over UART0) answers a built-in `help` command; no custom commands added yet.
+  - Console code is implemented (REPL initialized in `app_main`, tag `APP`/`CMD` logging per PLAN §7) and the project still builds.
+  - `idf.py -p <PORT> flash monitor` flashes the image reproducibly; boot log captured (quoted in the task evidence).
+  - The console accepts a typed line and answers `help` over the USB-UART bridge; the prompt remains usable while asynchronous log lines appear (PLAN §7).
   - Steps in `README.md` marked verified only after being run exactly as written.
 - **Verify at:** T
 - **Evidence:** —
@@ -174,7 +201,7 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.5 Configuration schema: parse, validate, normalize
 - **Status:** Pending
 - **Depends:** M0.3, M0.5, M1.2
-- **Decisions:** P-009, P-014, P-019, P-003, P-004, OQ-004, OQ-005, OQ-006, OQ-008
+- **Decisions:** C-024, C-028, P-014, P-019, P-003, P-004, OQ-004, OQ-005, OQ-006, OQ-008
 - **Acceptance (host tests):**
   - Accepts the example JSON in PLAN §5; empty pin map is valid with 10 ms default scan interval.
   - Rejects: syntax errors, wrong types, non-integer numbers, out-of-range values, duplicate keys, unknown fields, unsupported `version`, unknown board labels, unsupported function for a pin (e.g. output on GPIO34, ADC on ADC2 pin, console pins), unsupported pull, duplicate/reserved/invalid logical names, PWM timer/channel resource conflicts (as far as pure logic can determine), oversize payload — each with a specific error string; the whole configuration is rejected on any error.
@@ -188,7 +215,7 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.6 Configuration persistence in NVS with safe default
 - **Status:** Pending
 - **Depends:** M1.5
-- **Decisions:** P-012, P-014, OQ-007, V-005
+- **Decisions:** C-026, C-028, OQ-007, OQ-016, V-005
 - **Acceptance:**
   - Normalized JSON stored as one NVS value; commit completes before success is reported; identical writes are skipped (no flash wear).
   - Stored configuration is re-validated at startup; if missing or invalid, an empty safe I/O configuration is used, management access is preserved, the failure is logged, and stored data is **not** erased.
@@ -312,7 +339,7 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 ### M3.1 Network lifecycle coordinator
 - **Status:** Pending
 - **Depends:** M2.7
-- **Decisions:** P-007, P-008, P-017
+- **Decisions:** C-022, C-023, P-017
 - **Acceptance:**
   - Thin event-driven coordinator on `esp_event`/`esp_netif`/`esp_wifi`: STA mode, DHCP, IP acquired/lost events, bounded retry with backoff, disconnect reason logged.
   - Local I/O and console unaffected by connection state.
@@ -323,7 +350,7 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 ### M3.2 Native provisioning (SoftAP)
 - **Status:** Pending
 - **Depends:** M3.1, M0.3
-- **Decisions:** P-006, OQ-002, OQ-003, V-003, V-004
+- **Decisions:** C-021, OQ-002, OQ-003, V-003, V-004
 - **Acceptance:**
   - `espressif/network_provisioning` API names, headers and required Kconfig verified against the fetched component before use.
   - Unprovisioned device starts SoftAP provisioning with the agreed security scheme and per-device secret; provisioned device skips provisioning; credentials persist across reboot and never appear in logs.
@@ -473,13 +500,14 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
   - One set of handlers for `help`, `status`, `reboot`, `flush_all` reachable from the local console and from the MQTT `request` topic; `mqtt_get`, `mqtt_set`, `wifi_reset` are local-only and rejected over MQTT; responses return through the originating transport (not direct UART writes for MQTT requests); `OK` / `ERROR <reason>` format.
   - Malformed or unauthorized commands rejected; `status` shows no secrets.
   - Internal automatic flush does not go through the text parser.
+  - **QoS 2 for textual commands (C-014):** the device subscribes to `<P>request` at QoS 2 and publishes every response on `<P>response` at QoS 2, non-retained. Verified against a real broker by observation (subscription QoS granted, published QoS and retain flag of the response); the ESP-MQTT subscribe/publish API and event fields used are verified from the fetched headers first. If the broker downgrades QoS, that is reported rather than hidden.
 - **Verify at:** T
 - **Evidence:** —
 
 ### M5.4 `config/get` and `config/set`
 - **Status:** Pending
 - **Depends:** M5.2, M1.6
-- **Decisions:** P-011, P-013, P-015
+- **Decisions:** C-025, C-027, P-015
 - **Acceptance:**
   - Subscriptions at QoS 2; replies at QoS 2, not retained. `config/get` (empty payload) publishes stored normalized JSON on `config`; failures reported on `config/result`.
   - `config/set` validates (M1.5), persists (M1.6), and publishes `config/result` such as `{"success":true,"reboot_required":true}` or `{"success":false,"error":"..."}`; persistence failure reported explicitly; no automatic reboot; active configuration unchanged until reboot.
@@ -490,7 +518,7 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 ### M5.5 Reboot lifecycle
 - **Status:** Pending
 - **Depends:** M5.3
-- **Decisions:** P-010
+- **Decisions:** C-010
 - **Acceptance:**
   - `reboot` over MQTT sends its response and allows a bounded (documented) time for the QoS 2 exchange before restart; no indefinite wait; availability `0` published on graceful shutdown when possible.
   - After reboot the stored configuration is active (T).

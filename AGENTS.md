@@ -27,7 +27,7 @@ Precedence: user instruction in session > `PLAN.md` **Required** items > `DECISI
 - Host: Linux. Target: ESP32 (classic ESP32-WROOM-32, 30-pin dev board), chip identity pending physical verification.
 - **ESP-IDF v6.1.1 is the pinned baseline** (`DECISIONS.md` D-001). Do **not** install, upgrade, downgrade or switch ESP-IDF, toolchains, or any other software without explicit user approval. Do not install packages to make a build pass; report what is missing.
 - ESP-IDF v6 moved several former core components out of the SDK into the IDF Component Manager (ESP-MQTT → `espressif/mqtt`, cJSON → `espressif/cjson`, Wi-Fi provisioning → `espressif/network_provisioning`; see `DECISIONS.md` D-002). Never assume a v4/v5 header, component name, Kconfig symbol or API exists. Never add a dependency that is not recorded in `DECISIONS.md`.
-- Dependency versions must be pinned and `dependencies.lock` committed. Do not commit `managed_components/`.
+- Dependency versions must be pinned and `dependencies.lock` kept in the working tree (not git-ignored) for the user to commit. `managed_components/` is never committed.
 - Native ESP-IDF + C++ only. **No Arduino** (core, libraries or `arduino-esp32` component). No third-party frameworks unless recorded as a decision.
 - Do not flash, erase, or otherwise change a connected device unless the task or user asks for it. `erase-flash` destroys Wi-Fi credentials and stored configuration: always ask first. Never drive pins on a board whose wiring is unknown.
 
@@ -53,7 +53,7 @@ Record non-obvious verified facts (limits, behavior, gotchas) in `DECISIONS.md` 
 - **No unnecessary abstraction.** No HAL, no generic framework, no interface with a single implementation unless it is a clear test boundary (PLAN §10.4). Component boundaries do not imply separate tasks.
 - **Explicit concurrency.** Define ownership and synchronization for every shared object (queues or short locks). Never hold an I/O lock across network or flash operations. MQTT callbacks copy/dispatch bounded messages and never block. Do not pin tasks to cores without measured evidence.
 - **Check every SDK return value.** Use RAII for C++ resources where appropriate. Failed ADC samples are never treated as valid zero readings.
-- **Secrets.** Never log or print passwords, tokens, credential-bearing URIs, or full sensitive arguments. Never commit credentials, keys, `sdkconfig` with secrets, or machine-specific paths. Wi-Fi credentials stay SDK-managed.
+- **Secrets.** Never log or print passwords, tokens, credential-bearing URIs, or full sensitive arguments. Never place credentials, keys, `sdkconfig` with secrets, or machine-specific paths in tracked files. Wi-Fi credentials stay SDK-managed.
 - **Logging.** Standard ESP-IDF logger; event-oriented, not data-oriented (PLAN §7). Tags: `APP, BOARD, WIFI, NET, MQTT, CFG, CMD, IO, ADC, GPIO, PWM`. Rate-limit repeated errors.
 - Match the style of surrounding code: naming, comment density, idiom. Prefer small reviewable changes.
 
@@ -97,9 +97,9 @@ Before declaring a task finished:
 
 ## 10. Git and hygiene
 
-- **Do not commit** unless the user asks. Never force-push, rewrite history, or touch `PLAN.md`.
+- **Agents never commit**; only the user performs Git commits. Where a task requires a file to be "tracked-ready", it must exist in the working tree, not be matched by `.gitignore`, and be listed in the task report so the user can commit it. Never force-push, rewrite history, stage on the user's behalf, or touch `PLAN.md`.
 - Do not create empty placeholder directories or stub components. Create a component when a task needs it.
-- Do not commit build output, `sdkconfig`, `managed_components/`, editor/machine-specific files, or secrets (see `.gitignore`). Do commit `sdkconfig.defaults`, `dependencies.lock`, partition tables, and component manifests (`idf_component.yml`).
+- Build output, `sdkconfig`, `managed_components/`, editor/machine-specific files and secrets must stay git-ignored (see `.gitignore`). `sdkconfig.defaults`, `dependencies.lock`, partition tables and component manifests (`idf_component.yml`) must remain un-ignored so the user can commit them.
 
 ## 11. Definition of done (per task)
 

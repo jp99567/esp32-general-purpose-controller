@@ -1,0 +1,5 @@
+# Target is selected with `idf.py set-target esp32`.
+# 4 MB flash, single factory app, no OTA (DECISIONS.md C-030).
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
