@@ -49,7 +49,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 - **Decisions:** C-029 (exceptions and RTTI off; SDK default C++ standard to be recorded), C-030 (no OTA; layout from M0.6 flash size), D-003
 - **Acceptance:**
   - Minimal ESP-IDF project (CMake, `main` component, `app_main` that logs a startup banner with tag `APP`) for target `esp32`, native C++, no Arduino. — **Met** (builds; the banner has **not** been run on the board, that is M0.7).
-  - `sdkconfig.defaults` is tracked-ready; generated `sdkconfig` is git-ignored; chosen C++ settings and partition table (single-app, no OTA slots per C-030; sized from the flash size read in M0.6) recorded in `DECISIONS.md`. — **Met** (C-029, C-031, P-021, V-011).
+  - `sdkconfig.defaults` is tracked-ready; generated `sdkconfig` is git-ignored; chosen C++ settings and partition table (single-app, no OTA slots per C-030; sized from the flash size read in M0.6) recorded in `DECISIONS.md`. — **Met** (C-029, C-031, C-032, V-011).
   - `idf.py set-target esp32 && idf.py build` succeeds from a clean working tree (no `build/` or `sdkconfig`); the exact commands and result are recorded in `README.md`. — **Met.**
   - No empty component directories or stubs. — **Met** (`find` for empty directories outside `build/` and `.git` returned nothing; no `idf_component.yml`, no extra components).
 - **Verify at:** H
@@ -65,18 +65,26 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Not done: no flashing, no run of the banner, no managed-component fetch (M0.3), no host test (M0.4).
 
 ### M0.3 Resolve and pin managed dependencies
-- **Status:** Pending
+- **Status:** Verified (2026-11-28; evidence level H, performed in a scratch project outside the repository)
 - **Depends:** M0.2
-- **Decisions:** D-002, OQ-001
+- **Decisions:** D-002, OQ-001 (resolved), C-034
 - **Acceptance:**
-  - `espressif/mqtt`, `espressif/cjson` and `espressif/network_provisioning` (plus its transitive dependencies) resolve and build in the project, with versions pinned and `dependencies.lock` tracked-ready (present, not ignored). Only dependencies actually needed so far are added; if a dependency is not yet needed by a task, resolution is checked in a scratch location outside the repo or deferred and noted.
-  - The relevant public headers (`mqtt_client.h`, `cJSON.h`, `network_provisioning/*.h`) are inspected and the signatures later tasks depend on are recorded in `DECISIONS.md` (verified facts).
-  - Any registry/offline problem (V-008) is reported to the user rather than worked around by changing their environment.
+  - `espressif/mqtt`, `espressif/cjson` and `espressif/network_provisioning` (plus transitive dependencies) resolve and build, with versions pinned and a lockfile produced. Dependencies not yet needed by the application were **not** added to the real project: resolution was checked in a scratch project in `/tmp`, as the acceptance text allows. Per the user's follow-up decision (C-034, same day) the three dependencies were then also declared in the real project: `main/idf_component.yml` and `dependencies.lock` exist and are tracked-ready. — **Met.**
+  - Relevant public headers (`mqtt_client.h`, `cJSON.h`, `network_provisioning/*.h`) inspected, signatures recorded in `DECISIONS.md`. — **Met** (V-013).
+  - Registry/offline problems reported rather than worked around. — **Met** (none occurred; V-008).
 - **Verify at:** H
-- **Evidence:** —
+- **Evidence (2026-11-28, evidence level H — executed on host; no hardware, nothing flashed; user authorized registry access and the downloads):**
+  - Scratch project `/tmp/m03_scratch` (not in repo): same `sdkconfig.defaults`/`partitions.csv` as the real project; `main/idf_component.yml` with `espressif/mqtt "^1.1.0"`, `espressif/cjson "^1.7.19"`, `espressif/network_provisioning "^1.4.0"`.
+  - Activated shell, no environment changes. `idf.py set-target esp32` → exit 0 on the first attempt. Log: "Dependencies lock doesn't exist, solving dependencies … Processing 5 dependencies: cjson (1.7.19~2), json_generator (2.1.0), mqtt (1.1.0), network_provisioning (1.4.0), idf (6.1.1)". `IDF_COMPONENT_LOCAL_STORAGE_URL` caused no failure (V-008).
+  - Resolved versions and hashes are in the scratch `dependencies.lock` (summary in V-012). Registry: `https://components.espressif.com/`.
+  - Build A (dependencies resolved, none referenced): `idf.py build` exit 0, 142,112 bytes. Build B (11 dependency symbols referenced from `app_main`): `idf.py build` exit 0, 739,024 bytes (V-014; indicative only, **not** final firmware size). One compiler warning appeared only in the scratch code (`sink` set but not used) — scratch code, irrelevant.
+  - Notes: first attempt to force linking via an unreferenced static array did not link the code (GC of unreferenced sections), so the first "B" number was discarded; the number reported is from the second, valid attempt.
+  - Follow-up (user decision C-034, 2026-11-28): added `main/idf_component.yml` (the three constraints above) to the real project and ran `idf.py build` in an activated shell → exit 0; solver output identical to the scratch run (cjson 1.7.19~2, json_generator 2.1.0, mqtt 1.1.0, network_provisioning 1.4.0, idf 6.1.1); `dependencies.lock` generated and identical to the scratch lock apart from `manifest_hash`; `managed_components/` fetched (cjson source at `managed_components/espressif__cjson/cJSON/cJSON.c`); app size unchanged at 0x22ba0 bytes (dependencies unreferenced). `git status`: new untracked `main/idf_component.yml` and `dependencies.lock`; `managed_components/`, `build/`, `sdkconfig` ignored.
+  - Files for the user to commit: `main/idf_component.yml`, `dependencies.lock`.
+  - SDK compatibility: all four components solved against `idf 6.1.1` and compile/link for esp32 with the v6.1.1 toolchain; their manifests require idf >=5.0 / 5.1 / 5.3.
 
 ### M0.4 Host-test infrastructure
-- **Status:** Pending
+- **Status:** In progress
 - **Depends:** M0.2
 - **Decisions:** OQ-009
 - **Acceptance:**
