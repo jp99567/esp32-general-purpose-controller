@@ -131,17 +131,29 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Not determined by these commands: the module marking (WROOM-32 vs other), the pin-label layout, and whether the board is the 30-pin variant — visual/user confirmation is M0.8.
 
 ### M0.7 Minimal native UART console, flash and boot log on target
-- **Status:** Pending
-- **Depends:** M0.2, M0.6
-- **Decisions:** — (flashing requires user approval for the session)
-- **Scope:** implement the minimal native console in firmware (`esp_console` REPL on UART0, using the verified v6.1.1 API, e.g. `esp_console_new_repl_uart` and its Kconfig/console settings), then build, flash and run it. Only the SDK's built-in `help` command is registered; no application commands yet. Header and Kconfig names are verified against the installed SDK first.
+- **Status:** Implemented (2026-11-28) — hardware evidence is partial; see "Remaining for Verified"
+- **Depends:** M0.2 (Verified), M0.6 (Verified) — both satisfied.
+- **Decisions:** C-037 (target code may use newer C++), P-024; flashing and reset authorized by the user for this task (normal flash and reset only; no full erase, no eFuse changes).
+- **Scope:** implement the minimal native console in firmware with the SDK's `esp_console` REPL facilities on the default console (UART0), keep the existing banner and standard logging, register only the SDK `help` command. No Wi-Fi, MQTT, GPIO, ADC or PWM initialization; no custom console abstraction; no custom commands.
 - **Acceptance:**
-  - Console code is implemented (REPL initialized in `app_main`, tag `APP`/`CMD` logging per PLAN §7) and the project still builds.
-  - `idf.py -p <PORT> flash monitor` flashes the image reproducibly; boot log captured (quoted in the task evidence).
-  - The console accepts a typed line and answers `help` over the USB-UART bridge; the prompt remains usable while asynchronous log lines appear (PLAN §7).
-  - Steps in `README.md` marked verified only after being run exactly as written.
+  - Console code implemented (REPL initialized in `app_main`) and the project builds. — **Met.**
+  - `idf.py -p <PORT> flash` flashes the image; boot log captured. — **Met** (flash run once; full boot log quoted below). `flash monitor` itself was **not** run (needs an interactive terminal).
+  - The console accepts a typed line and answers `help` over the USB-UART bridge. — **Met** with a pyserial script (not `idf.py monitor`): `help` returned the help command's own usage text; an unknown command returned `Unrecognized command`.
+  - The prompt remains usable while asynchronous log lines appear (PLAN §7). — **Not tested**: the application emits no log lines after startup, so there was no asynchronous log traffic to test with. Moves to a later task that logs asynchronously (M3/M4), or to the user's manual check.
+  - Steps in `README.md` marked verified only after being run exactly as written. — **Done** (flash verified; monitor marked pending/manual).
 - **Verify at:** T
-- **Evidence:** —
+- **Files changed (for the user to commit):** `main/main.cpp`, `main/CMakeLists.txt` (`PRIV_REQUIRES console`).
+- **Remaining for Verified:** (1) the user runs `idf.py -p /dev/ttyUSB0 monitor` in a real terminal and confirms the prompt, `help`, line editing/history (the script sees "Your terminal application does not support escape sequences", which is the SDK's message when the terminal does not answer its probe); (2) the unexplained first-capture anomaly below is either explained or accepted by the user.
+- **Evidence (2026-11-28, evidence level T for the items stated; everything executed against the real board):**
+  - SDK API check (installed headers/source, evidence R): `components/console/esp_console.h` provides `esp_console_new_repl_stdio(const esp_console_repl_config_t*, esp_console_repl_t**)` ("uses the active stdio driver", used by the v6.1.1 console example), `ESP_CONSOLE_REPL_CONFIG_DEFAULT()`, `esp_console_register_help_command(void)`, `esp_console_start_repl(esp_console_repl_t*)`. `esp_console_new_repl_uart()` also exists but sits in a section marked `TODO IDF-14810: Remove`; therefore the stdio variant was used. It runs on UART0 because `CONFIG_ESP_CONSOLE_UART_DEFAULT=y`, `CONFIG_ESP_CONSOLE_UART_NUM=0`, baud 115200 (generated sdkconfig). The header notes the REPL helpers are intended for examples/compactness; they were used here as requested. Error handling: each call's `esp_err_t` is checked; failure is logged (no abort).
+  - `idf.py build` → exit 0, no warnings (`-Werror`); `wroom_io_controller.bin` 0x2f540 bytes (was 0x22ba0), 91 % of the 2 MiB partition free.
+  - `idf.py -p /dev/ttyUSB0 flash` → exit 0: bootloader 25,904 bytes at 0x1000, partition table 3,072 bytes at 0x8000, app 193,856 bytes at 0x20000, "Hash of data verified." for each, "Hard resetting via RTS pin". No erase command was run.
+  - Boot log after a reset pulse (captured with pyserial; ROM lines, bootloader, then the app): `rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)`; `I (29) boot: ESP-IDF v6.1.1 2nd stage bootloader`; `SPI Flash Size : 4MB`; partitions `nvs 00009000 00010000`, `phy_init 00019000 00001000`, `factory 00020000 00200000`; `Loaded app from partition at offset 0x20000`; `cpu_start: GPIO 3 and 1 are used as console UART I/O pins`; `app_init: Project name: wroom_io_controller`; `ESP-IDF: v6.1.1`; `Chip rev: v1.0`; `main_task: Calling app_main()`; `I (255) APP: wroom_io_controller starting (ESP-IDF v6.1.1)`; then the console text "Type 'help' to get the list of commands. … Line editing and history features are disabled." and the prompt `esp> `; `I (1275) main_task: Returned from app_main()`. No `W` or `E` lines in the bootloader or application part.
+  - Console: `help` → `help  [<string>] [-v <0|1>]` plus the description lines of the SDK help command and a new `esp> ` prompt; `nosuchcmd` → `Unrecognized command`.
+  - Reboot-loop check: after the console tests, 30 s idle capture → 0 bytes, 0 bootloader banners. Five further resets, each observed for 15 s → exactly one bootloader banner and one application start per reset (about 3,100 bytes each time).
+  - **Anomaly (unexplained, reported honestly):** my very first capture script (opened the port, then set DTR/RTS) printed a stream of garbage characters and about forty repeated "rst:ets Jun  8 2016 00:22:57" fragments during its 6 s window, i.e. what looked like repeated resets. It ran right after the flash. The same script rerun later, and all cleaner scripts, showed one normal boot. I could not reproduce it in 6 further attempts and did not identify the cause (candidates: a transient from the auto-reset DTR/RTS lines or the CP2102 right after flashing; a real intermittent fault is not ruled out).
+  - Host tests: `host_test/run.sh` → exit 0 (1 of 1 test executable passed) after the change.
+  - Not done: no Wi-Fi/MQTT/GPIO/ADC/PWM initialization; no custom commands; no `idf.py monitor`; no erase.
 
 ### M0.8 Verify physical pin labels
 - **Status:** Pending

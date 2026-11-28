@@ -54,21 +54,31 @@ idf.py set-target esp32   # creates sdkconfig (git-ignored) and build/ (git-igno
 idf.py build
 ```
 
-Result observed: build succeeds with no compiler warnings (the build uses `-Werror`); the current minimal application is 0x22ba0 bytes. Flags in effect: `-std=gnu++26 -fno-exceptions -fno-rtti` (SDK defaults; see `DECISIONS.md` C-029, V-011).
+Result observed: build succeeds with no compiler warnings (the build uses `-Werror`); the minimal application with the console is 0x2f540 bytes (0x22ba0 before the console). Flags in effect: `-std=gnu++26 -fno-exceptions -fno-rtti` (SDK defaults; see `DECISIONS.md` C-029, V-011).
 
-Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`.
+Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`.
 
-Flash and monitor (**pending** — task M0.7; requires a connected board and your approval to flash):
+Flash (**verified**, task M0.7, 2026-11-28, on the target board; run in an activated shell, board connected; the serial device here was `/dev/ttyUSB0` — yours may differ):
 
 ```
-idf.py -p <PORT> flash monitor   # pending (M0.7)
+idf.py -p /dev/ttyUSB0 flash
 ```
 
-Not yet run: the firmware has never been flashed or executed on the board.
+Monitor (**pending manual check** — `idf.py monitor` needs an interactive terminal and was not run by the agent):
+
+```
+idf.py -p /dev/ttyUSB0 monitor    # exit with Ctrl+]
+```
+
+Expected, from the capture made with a serial script (M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
+
+Console: standard ESP-IDF `esp_console` REPL on UART0 (115200 baud); only the SDK `help` command is registered so far (`DECISIONS.md` P-024).
+
+Do **not** run `erase-flash` unless you intend to wipe stored configuration and Wi-Fi credentials.
 
 ## Tests
 
-Host tests of pure logic (**verified**, task M0.4, 2026-11-28): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` P-022, P-023). Run in an activated shell, in the repository root:
+Host tests of pure logic (**verified**, task M0.4, 2026-11-28; still passing after M0.7): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
 
 ```
 host_test/run.sh                          # configure, build, run all host tests; non-zero exit on failure
