@@ -1,0 +1,53 @@
+# Host tests of pure C++ logic: no ESP-IDF build, no hardware.
+# Test framework: Unity 2.6.0, taken from the installed ESP-IDF (DECISIONS.md P-022).
+# Run with host_test/run.sh from an activated ESP-IDF shell.
+cmake_minimum_required(VERSION 3.22)
+project(host_test C CXX)
+
+if(NOT DEFINED ENV{IDF_PATH})
+    message(FATAL_ERROR "IDF_PATH is not set: activate ESP-IDF first (see README.md).")
+endif()
+
+# Portable C++ for platform-independent code (DECISIONS.md C-033). The target
+# build uses -std=gnu++26; the host compiler may be older, so C++20 is used here.
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+set(UNITY_DIR $ENV{IDF_PATH}/components/unity/unity/src)
+if(NOT EXISTS ${UNITY_DIR}/unity.c)
+    message(FATAL_ERROR "Unity not found in the ESP-IDF installation: ${UNITY_DIR}")
+endif()
+
+# Real cJSON, fetched by the Component Manager into managed_components/
+# (DECISIONS.md C-034, P-023). Run `idf.py reconfigure` once if it is missing.
+set(CJSON_DIR ${CMAKE_CURRENT_LIST_DIR}/../managed_components/espressif__cjson/cJSON)
+if(NOT EXISTS ${CJSON_DIR}/cJSON.c)
+    message(FATAL_ERROR "cJSON sources not found in ${CJSON_DIR}: run `idf.py reconfigure` in the repository root first.")
+endif()
+
+add_library(unity STATIC ${UNITY_DIR}/unity.c)
+target_include_directories(unity PUBLIC ${UNITY_DIR})
+
+add_library(cjson STATIC ${CJSON_DIR}/cJSON.c)
+target_include_directories(cjson PUBLIC ${CJSON_DIR})
+
+enable_testing()
+
+# One executable per test file; each file has its own main() using Unity.
+function(add_host_test name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE unity)
+    target_compile_options(${name} PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+add_host_test(test_smoke test_smoke.cpp)
+target_link_libraries(test_smoke PRIVATE cjson)
+
+# Deliberately failing test, to demonstrate that failures give a non-zero exit.
+option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
+if(HOST_TEST_DEMO_FAIL)
+    add_host_test(test_demo_fail test_demo_fail.cpp)
+endif()

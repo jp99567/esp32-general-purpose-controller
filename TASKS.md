@@ -84,15 +84,22 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - SDK compatibility: all four components solved against `idf 6.1.1` and compile/link for esp32 with the v6.1.1 toolchain; their manifests require idf >=5.0 / 5.1 / 5.3.
 
 ### M0.4 Host-test infrastructure
-- **Status:** In progress
+- **Status:** Verified (2026-11-28; evidence level H)
 - **Depends:** M0.2
-- **Decisions:** OQ-009
+- **Decisions:** OQ-009 and OQ-018 (resolved by P-022, P-023), C-033
 - **Acceptance:**
-  - One documented command builds and runs host tests of pure C++ logic with no hardware dependency, using only already-installed software (or after explicit user approval for anything else).
-  - A single trivial test demonstrates a pass and a failing test demonstrates a non-zero exit.
-  - Chosen approach recorded in `DECISIONS.md`; run instructions in `README.md`.
+  - One documented command builds and runs host tests of pure C++ logic with no hardware dependency, using only already-installed software. — **Met:** `host_test/run.sh` (activated shell). Nothing was installed.
+  - A single trivial test demonstrates a pass and a failing test demonstrates a non-zero exit. — **Met** (see evidence).
+  - Chosen approach recorded in `DECISIONS.md`; run instructions in `README.md`. — **Met** (P-022, P-023).
 - **Verify at:** H
-- **Evidence:** —
+- **Files created (for the user to commit):** `host_test/CMakeLists.txt`, `host_test/run.sh`, `host_test/test_smoke.cpp`, `host_test/test_demo_fail.cpp`. `host_test/build/` is git-ignored.
+- **Evidence (2026-11-28, evidence level H — host only, no hardware):**
+  - Inventory of installed host software (no installation performed): g++ 13.3.0 (accepts up to `-std=gnu++20`, **not** `gnu++26`), cmake 3.30.5, ctest, make, catch2 3.4.0 package, Unity 2.6.0 inside the ESP-IDF tree.
+  - `host_test/run.sh` in an activated shell → exit 0; `test_smoke` (3 tests: framework sanity, `4095*65535 == 268365825` in `uint32_t`, real cJSON parse of `{"version":1}`) → "3 Tests 0 Failures 0 Ignored OK"; ctest "100% tests passed, 0 tests failed out of 1". Built with `-Wall -Wextra -Werror -std=c++20`.
+  - `host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON` → **exit 8**; ctest "50% tests passed, 1 tests failed out of 2"; Unity output `test_always_fails:FAIL: Expected 1 Was 2`. Re-running with `-DHOST_TEST_DEMO_FAIL=OFF` → exit 0 again.
+  - Without `IDF_PATH` the script stops with "IDF_PATH is not set: activate ESP-IDF first".
+  - `idf.py build` still succeeds after adding `host_test/` (app size unchanged, 0x22ba0 bytes); `host_test/` is not an ESP-IDF component.
+  - Limits: the host standard is C++20 while the target uses `gnu++26`; code is compiled with both only once real logic exists (M1). The tests exercise no project logic yet.
 
 ### M0.5 Board definition (static data and label lookup)
 - **Status:** Pending

@@ -68,8 +68,16 @@ Not yet run: the firmware has never been flashed or executed on the board.
 
 ## Tests
 
-- Host tests of pure logic: **pending** (task M0.4; framework not yet chosen, `DECISIONS.md` OQ-009).
-- Target (hardware) tests: **pending** (per task acceptance criteria in `TASKS.md`).
+Host tests of pure logic (**verified**, task M0.4, 2026-11-28): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` P-022, P-023). Run in an activated shell, in the repository root:
+
+```
+host_test/run.sh                          # configure, build, run all host tests; non-zero exit on failure
+host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
+```
+
+Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
+
+Target (hardware) tests: **pending** (per task acceptance criteria in `TASKS.md`).
 
 ## Configuration, protocol and commissioning
 
