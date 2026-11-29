@@ -77,6 +77,13 @@ target_include_directories(test_config PRIVATE ${APP_CONFIG_DIR}/include ${CMAKE
                            ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
 target_link_libraries(test_config PRIVATE cjson)
 
+# Configuration persistence logic (M1.6) against a fake storage; nvs_storage.cpp is target-only and is not compiled here.
+set(CONFIG_STORE_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/config_store)
+add_host_test(test_config_store test_config_store.cpp ${CONFIG_STORE_DIR}/config_store.cpp ${APP_CONFIG_DIR}/app_config.cpp)
+target_include_directories(test_config_store PRIVATE ${CONFIG_STORE_DIR}/include ${APP_CONFIG_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+target_link_libraries(test_config_store PRIVATE cjson)
+
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
 if(HOST_TEST_DEMO_FAIL)

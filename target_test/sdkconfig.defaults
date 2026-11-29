@@ -1,0 +1,4 @@
+# Same partition table as the main application (the real 64 KiB "nvs" partition), found relative to this project.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../partitions.csv"
+# parse() and its results are a few KiB of stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

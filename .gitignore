@@ -71,3 +71,7 @@ monitor_*.txt
 !dependencies.lock
 !idf_component.yml
 !partitions*.csv
+
+# --- M1.6 target-check project (separate ESP-IDF project; build output and fetched components are not tracked) ---
+/target_test/build/
+/target_test/managed_components/

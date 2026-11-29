@@ -56,7 +56,7 @@ idf.py build
 
 Result observed: build succeeds with no compiler warnings (the build uses `-Werror`); the minimal application with the console is 0x2f540 bytes (0x22ba0 before the console). Flags in effect: `-std=gnu++26 -fno-exceptions -fno-rtti` (SDK defaults; see `DECISIONS.md` C-029, V-011).
 
-Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `components/app_config/` (JSON configuration schema v1: parse, validate, normalize; `DECISIONS.md` P-031), `components/debounce/` (digital input debounce, pure logic, `DECISIONS.md` P-030), `components/block_filter/` (ADC block median/average filter, parameter validation and publication threshold/baseline tracking, pure logic, `DECISIONS.md` P-027, P-028, P-029), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run. A from-scratch build (fresh clone, `idf.py set-target esp32`, `idf.py build`; M0.9 review, 2026-11-29) compiled it without that step.
+Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `components/config_store/` (configuration persistence in NVS behind a fakeable `Storage` interface; `DECISIONS.md` P-032), `components/app_config/` (JSON configuration schema v1: parse, validate, normalize; `DECISIONS.md` P-031), `components/debounce/` (digital input debounce, pure logic, `DECISIONS.md` P-030), `components/block_filter/` (ADC block median/average filter, parameter validation and publication threshold/baseline tracking, pure logic, `DECISIONS.md` P-027, P-028, P-029), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run. A from-scratch build (fresh clone, `idf.py set-target esp32`, `idf.py build`; M0.9 review, 2026-11-29) compiled it without that step.
 
 Flash (**verified**, task M0.7, 2026-11-28, on the target board; run in an activated shell, board connected; the serial device here was `/dev/ttyUSB0` — yours may differ):
 
@@ -85,7 +85,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite has seven test executables: `test_debounce` (10 tests, M1.4) and `test_config` (16 tests, M1.5: JSON configuration schema, compiled with the real cJSON and the component's own `app_config.cpp`) are the last two; the first five are: `test_smoke` (3 tests), `test_board` (26), `test_block_filter` (11; M1.1), `test_filter_params` (13; M1.2, validation and normalization of N, M and H plus construction of the filter from validated values) and `test_publication` (10; M1.3, publication threshold and baseline tracking, flush). The last three are compiled with the component's own source files (`block_filter.cpp`, `publication.cpp`), the same files the ESP-IDF build compiles; host-tested and target-built, no hardware involved.
+The suite has eight test executables (the eighth is `test_config_store`, 11 tests, M1.6: persistence logic against a fake NVS storage); the earlier seven are: `test_debounce` (10 tests, M1.4) and `test_config` (16 tests, M1.5: JSON configuration schema, compiled with the real cJSON and the component's own `app_config.cpp`) are the last two; the first five are: `test_smoke` (3 tests), `test_board` (26), `test_block_filter` (11; M1.1), `test_filter_params` (13; M1.2, validation and normalization of N, M and H plus construction of the filter from validated values) and `test_publication` (10; M1.3, publication threshold and baseline tracking, flush). The last three are compiled with the component's own source files (`block_filter.cpp`, `publication.cpp`), the same files the ESP-IDF build compiles; host-tested and target-built, no hardware involved.
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -129,6 +129,19 @@ Procedure (visual inspection only: no probing, no jumpers, no firmware needed, n
 4. Check the six ADC1 pins (`VP`, `VN`, `D32`, `D33`, `D34`, `D35`), `EN`, `3V3`, `VIN`, both `GND`, and any extra header pins.
 
 Result (reported by the user; not observed by the agent): module marking `WROOM-32` (suffix not stated); 15 pins per side; labels `VN`/`VP` and the `D<n>` style; every position, `RX2`/`TX2`/`RX0`/`TX0`, `EN`/`3V3`/`VIN`/`GND` and the ADC1 pins match the table. No discrepancy with `PLAN.md` §2.1. `DECISIONS.md` OQ-021 (GPIO16/17) is resolved by this; OQ-020 (GPIO4 and the strapping list) was later resolved by the user (C-042).
+
+## M1.6 target checks (prepared, **not yet run**)
+
+Two checks of the NVS persistence run on the board from the separate project `target_test/` (built and checked, **never flashed so far**; no hardware evidence exists). Check 1: save a configuration, reboot, read it back. Check 2 (`DECISIONS.md` OQ-025): 100 alternating replacements of two distinct 8,192-byte blobs under one temporary key in the real 64 KiB `nvs` partition, each committed and read back, with the NVS entries and `nvs_get_stats` printed before and after. Flashing it replaces the main application until the main firmware is flashed again; it does not erase the `nvs` partition and writes only the namespaces `m16_cfg`, `m16_test` and `m16_other`.
+
+```
+. ~/.espressif/tools/activate_idf_v6.1.1.sh
+cd target_test
+idf.py -p <PORT> flash monitor      # read the lines starting with "M16"; exit the monitor with Ctrl+]
+cd .. && idf.py -p <PORT> flash     # restore the main firmware
+```
+
+Details, expected output and what to record: `TASKS.md` M1.6.
 
 ## Configuration, protocol and commissioning
 
