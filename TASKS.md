@@ -104,7 +104,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 ### M0.5 Board definition (static data and label lookup)
 - **Status:** Verified (2026-11-29; evidence level H — host-tested and target-built; the physical labels of the board data were confirmed separately by M0.8 on 2026-11-29)
 - **Depends:** M0.4
-- **Decisions:** OQ-012 (resolved 2026-11-29), P-001, P-025; candidate table in PLAN §2.1 (unverified until M0.8)
+- **Decisions:** OQ-012 (resolved 2026-11-29), P-001, C-047 (formerly P-025); candidate table in PLAN §2.1 (confirmed on the board by M0.8)
 - **Acceptance:**
   - Printed label (`D2`, `D34`, `VP`, `RX0`, …) → native GPIO number lookup; unknown labels rejected; power/EN pins are not configurable. — **Met** (`board::lookup`; host tests `test_every_supported_label_resolves_to_native_gpio`, `test_unknown_and_invalid_labels_rejected`, `test_power_ground_and_en_are_not_configurable`).
   - Per-pin capabilities: digital input, digital output, PWM-capable, ADC1 channel (GPIO36 ch0, 39 ch3, 32 ch4, 33 ch5, 34 ch6, 35 ch7 — re-checked against `soc/adc_channel.h`, V-017), input-only flag (34/35/36/39), no-internal-pull flag, boot-strap flag (0, 2, 5, 12, 15), console reservation (GPIO1/3). — **Met** (`board::Pin` flags plus `check_function` / `check_pull`; boot-strap flags follow PLAN and the ESP32 datasheet, they cannot be checked against the SDK, V-017; GPIO0 is not on the header).
@@ -112,12 +112,13 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Board data lives separately from core logic. — **Met** (`components/board/`, no dependency on any other project code; no core logic exists yet).
 - **Verify at:** H (physical label check is M0.8)
 - **Files created (for the user to commit):** `components/board/CMakeLists.txt`, `components/board/include/board.hpp`, `components/board/board_sdk_check.cpp`, `host_test/test_board.cpp`. **Modified:** `host_test/CMakeLists.txt`.
+- **Follow-up (2026-11-29, user decision C-042):** the boot-strap pins `D2`, `D5`, `D12`, `D15` will be reserved for all functions (this task left them configurable, flagged only) and `D4` is confirmed as allowed; the change is scheduled as M0.10. The evidence below describes the code as implemented and verified on 2026-11-29.
 - **Evidence (2026-11-29, evidence level H; nothing flashed, no GPIO initialized or driven, no hardware access):**
-  - Design: header-only, constexpr, platform-independent C++20 (`board.hpp`, no ESP-IDF headers). Native numbers are stored as plain `int8_t` equal to the `gpio_num_t` / `adc_channel_t` enumerator values. `board_sdk_check.cpp` (target build only, contains no code) `static_assert`s the table against the installed SoC headers. Public interface and decisions: P-025.
+  - Design: header-only, constexpr, platform-independent C++20 (`board.hpp`, no ESP-IDF headers). Native numbers are stored as plain `int8_t` equal to the `gpio_num_t` / `adc_channel_t` enumerator values. `board_sdk_check.cpp` (target build only, contains no code) `static_assert`s the table against the installed SoC headers. Public interface and decisions: C-047 (formerly P-025).
   - SDK facts verified from the installed v6.1.1 tree and docs: V-017.
   - `host_test/run.sh` (activated shell) → exit 0; ctest "100% tests passed, 0 tests failed out of 2" (`test_smoke`, `test_board`); `./host_test/build/test_board` → "22 Tests 0 Failures 0 Ignored OK". Built with `-Wall -Wextra -Werror -std=c++20`.
   - Test sensitivity (mutation check on copies in `/tmp`, repository untouched): 8 deliberate data/logic mutations of the host-tested header (wrong ADC channel, missing no-pull flag, ADC2 flag removed, spurious strap flag, console flag removed, wrong GPIO number, EN removed from the non-configurable list, prefix-matching lookup) each made `test_board` fail (exit codes 1–3).
-  - `idf.py build` (activated shell) → exit 0, no warnings (`-Werror`); `board_sdk_check.cpp.obj` compiled; `wroom_io_controller.bin` 0x2f540 bytes, unchanged (the check emits no code). Observation: with an existing `build/` directory the new component was **not** compiled until `idf.py reconfigure` was run (CMake did not re-scan `components/`); after `idf.py reconfigure` it was part of the build. A clean `set-target` build was not re-run in this task.
+  - `idf.py build` (activated shell) → exit 0, no warnings (`-Werror`); `board_sdk_check.cpp.obj` compiled; `wroom_io_controller.bin` 0x2f540 bytes, unchanged (the check emits no code). Observation: with an existing `build/` directory the new component was **not** compiled until `idf.py reconfigure` was run (CMake did not re-scan `components/`); after `idf.py reconfigure` it was part of the build. A clean `set-target` build was not re-run in this task (it was re-run later, in the M0.9 review on 2026-11-29: the component compiled).
   - Target-side check sensitivity: replaying the real compile command for `board_sdk_check.cpp` with 6 mutated copies of `board.hpp` (in `/tmp`) failed the compilation with the expected `static_assert` message each time (ADC1 duplicate/table inconsistency, ADC2 flag, console flag, input-only vs SDK output mask, invalid GPIO number, output-capable pin marked input-only); the unmutated copy compiled with exit 0.
   - Not done / not claimed: the physical labels were confirmed by the user in M0.8 (not by these tests); no GPIO, ADC or LEDC runtime behavior was exercised; boot-strap flags are not SDK-checked; electrical behavior of any pin was not tested.
 
@@ -173,7 +174,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 ### M0.8 Verify physical pin labels
 - **Status:** Verified (2026-11-29; evidence level T = visual inspection of the real board by the user, reported to the agent; the agent did not observe the board)
 - **Depends:** M0.5, M0.6
-- **Decisions:** PLAN §2.1 candidate table; D-003; P-001, P-025, OQ-020, OQ-021 (resolved)
+- **Decisions:** PLAN §2.1 candidate table; D-003; P-001, C-047 (formerly P-025), OQ-020 (resolved by C-042), OQ-021 (resolved)
 - **Acceptance:**
   - The board's printed labels, header order and the ADC1 channel pins are compared with the candidate table in PLAN §2.1; discrepancies recorded. — **Met:** the user compared all 30 header positions (USB connector at top) with the mapping table in `README.md` (identical to PLAN §2.1) and reported that everything matches; no discrepancies.
   - Board data in M0.5 corrected where the hardware differs (and PLAN discrepancy reported to the user, not edited in PLAN.md). — **Met, nothing to correct:** no difference found, so `board.hpp` and `test_board.cpp` are unchanged and there is no PLAN discrepancy to report.
@@ -184,13 +185,66 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - 15 header pins per side (30 in total).
   - Printed labels: `VN` / `VP` (not `SVN`/`SVP`) and the `D<n>` style (e.g. `D15`).
   - After a follow-up confirmation question, the user reported that **all** remaining items match the README table: all 30 positions in the same order, `RX2`/`TX2`/`RX0`/`TX0` printed without extra text, `EN`, `3V3`, `VIN` and both `GND` positions, and the ADC1 pins (`VP`, `VN`, `D32`, `D33`, `D34`, `D35`) in the table's positions.
-  - Not covered by this task: electrical behavior of any pin, the boot-strap flags (taken from PLAN and the datasheet, V-017), OQ-020 (GPIO4), and the exact module suffix.
+  - Not covered by this task: electrical behavior of any pin, the boot-strap flags (taken from PLAN and the datasheet, V-017), OQ-020 (GPIO4; resolved later by the user, C-042), and the exact module suffix.
 
 ### M0.9 M0 documentation and gate review
-- **Status:** Pending
-- **Depends:** M0.1–M0.8
+- **Status:** Pending (reviewed 2026-11-29; **not** Verified — see "Remaining for Verified")
+- **Depends:** M0.1–M0.8 (all Verified) and M0.10 (board change decided 2026-11-29; the board-mapping part of the gate evidence is to be re-run after it)
+- **Decisions:** OQ-022 (open), OQ-019 (open observation), DECISIONS §6 (PLAN iteration discrepancy, open)
 - **Acceptance:** `README.md` build/flash/monitor/test instructions verified end-to-end from a clean checkout; all M0 gate items shown with evidence; open questions for M1 listed.
+  - Build instructions from a clean checkout — **Met at level H** (review below).
+  - Host-test instructions from a clean checkout — **Met at level H** (review below).
+  - Flash/monitor instructions from a clean checkout — **Not met:** not executed in this review (only build and host tests were requested; no flashing authorized). The recorded flash/boot/console evidence (M0.7, level T) was obtained on the M0.7 working-tree build, not on a clean checkout of the committed HEAD.
+  - All M0 gate items shown with evidence — **Partly met**, see the gate table below.
+  - Open questions for M1 listed — **Met** (list below).
 - **Verify at:** T
+- **Review evidence (2026-11-29, level H; executed by the agent; nothing flashed, no device access, nothing installed, PLAN.md untouched):**
+  - Clean checkout: `git clone -q <repo> repo` into a new empty directory under `/tmp`, at HEAD `ad89fc2` ("M0 implemented"; working tree of the source repo was clean). The clone contains the 21 tracked files; no `build/`, `sdkconfig` or `managed_components/`.
+  - `host_test/run.sh` **before** any `idf.py` step, activated shell → exit 1 with the documented message "cJSON sources not found … run `idf.py reconfigure` in the repository root first". Without `IDF_PATH` → exit 1, "IDF_PATH is not set: activate ESP-IDF first". Both match README.
+  - Activated shell: `idf.py --version` → `ESP-IDF v6.1.1`. `idf.py set-target esp32` → exit 0 (5 dependencies processed: cjson 1.7.19~2, json_generator 2.1.0, mqtt 1.1.0, network_provisioning 1.4.0, idf 6.1.1); `managed_components/` was created at this step. `idf.py build` → exit 0, 1065 build steps, 0 lines containing `warning:`, `wroom_io_controller.bin` 0x2f540 bytes (91 % of the 2 MiB partition free), bootloader 0x6530 bytes (10 % free); `board_sdk_check.cpp.obj` compiled in this from-scratch build. `git status` in the clone afterwards: clean (`dependencies.lock` unchanged; generated files ignored).
+  - Generated `sdkconfig` in the clone matches the recorded values: `esp32`, 4MB, `partitions.csv`, C++ exceptions and RTTI not set, `ESP32_REV_MIN_0`, `FREERTOS_HZ=100`, console UART 0 at 115200. `main.cpp` flags include `-std=gnu++26 -fno-exceptions -Wall -Werror -Og`. Partition table: `nvs 0x9000 64K`, `phy_init 0x19000 4K`, `factory 0x20000 2M`.
+  - Incremental: a second `idf.py build` was a no-op (same sizes); after `touch main/main.cpp` the rebuild took 10 steps, exit 0, 0 warnings, same size.
+  - `host_test/run.sh` (README command) → exit 0, "100% tests passed, 0 tests failed out of 2"; `test_board` 22 tests, `test_smoke` 3 tests, 0 failures. `host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON` → exit 8, "67% tests passed, 1 tests failed out of 3", `test_always_fails:FAIL: Expected 1 Was 2`; re-run with `-DHOST_TEST_DEMO_FAIL=OFF` → exit 0.
+  - Comparison with the working-tree build of the same sources: identical size (193,856 bytes), but **not byte-identical** (81 differing bytes; `esptool image-info` shows different compile time, ELF SHA256 and checksum). `CONFIG_APP_REPRODUCIBLE_BUILD` is not set. Bit-for-bit reproducibility is therefore **not demonstrated** (OQ-022).
+  - Tracked-file hygiene: no `/home/…` paths and no secret-like strings in tracked files other than PLAN.md (not scanned for paths); no empty directories or stub components. `/dev/ttyUSB0` appears in README/TASKS/DECISIONS as an example port ("yours may differ"); one historical `/tmp/m03_scratch` mention in TASKS (M0.3 evidence).
+  - Source history: `main/main.cpp` and `main/CMakeLists.txt` last changed in the M0.7 commit `b88ddf9`; the board component was added afterwards (`ad89fc2`) and emits no code, so the committed firmware is expected to behave like the M0.7 image, but the committed HEAD firmware itself has **not** been flashed or booted.
+- **M0 gate review (PLAN §9: "reproducible build and flash, boot log, native console responds; board mapping tests pass"):**
+  - Reproducible build — repeatable clean build **shown (H)**: succeeds from a fresh clone with the pinned lockfile, same size, 0 warnings; bit-identical output **not** shown, and the meaning of "reproducible" needs your decision (OQ-022).
+  - Flash — **T for the M0.7 build** (agent 2026-11-28: bootloader/partition table/app written with hash verified, no erase; user 2026-11-29: flash verified). Not repeated for HEAD.
+  - Boot log — **T** (agent capture 2026-11-28 quoted under M0.7; user-confirmed 2026-11-29). Raw output of the user's 2026-11-29 session was not captured by the agent.
+  - Native console responds — **T** (user, `idf.py monitor`: prompt, `help`, unknown command, line editing/history). The asynchronous-log coexistence check is deferred to M3.5 by the user's decision and is not an M0 gate item.
+  - Board mapping tests pass — **H** (22 tests in a clean checkout), plus labels confirmed on the board by the user (M0.8, **T**, user-reported).
+- **Remaining for Verified (M0.9 stays Pending until these are done or explicitly waived by the user):**
+  1. Hardware: build the clean checkout (or HEAD) and flash it, then confirm on the board the boot log, `esp> ` prompt and `help` (README steps `idf.py -p <PORT> flash` and `idf.py -p <PORT> monitor`; normal flash only, no `erase-flash`). Needs the user's authorization and port.
+  2. Decide what "reproducible build" means for the gate (OQ-022).
+  3. Decide the documentation gaps below (fix or accept).
+  4. The PLAN iteration discrepancy (DECISIONS §6) is still open: the repository `PLAN.md` reads "iteration 7" while the approved plan is iteration 8.
+- **Documentation gaps found (not all fixed; items marked "fixed" were corrected in this review because the review disproved or settled them):**
+  - README said the first `idf.py build` downloads the managed components; observed: `idf.py set-target` (CMake configure) does. *Fixed.*
+  - README/TASKS M0.5 said a from-scratch `set-target` build with the board component was not re-run; it was, in this review. *Fixed.* M0.5's "Decisions" line still called the table "unverified until M0.8". *Fixed.*
+  - `AGENTS.md` §3 still says the chip identity is "pending physical verification" (confirmed in M0.6). Not edited; the file is the user's instruction file.
+  - DECISIONS cross-reference: P-021 is marked "decided as C-034" but C-032 also says it "confirms former P-021" (partition layout), and OQ-017 still points to "provisional P-021". The retired ID was used for two different things. Not fixed.
+  - Stale wording in DECISIONS §4: V-009 ("language standard … not yet determined", settled by V-011); V-001/V-003 ("header content not yet inspected", settled by V-013).
+  - README "Configuration, protocol and commissioning" still says "Currently nothing is implemented or verified", which reads oddly next to the verified console/board sections.
+  - The README flash step was recorded as verified on 2026-11-28 (agent) and the monitor step on 2026-11-29 (user); the 2026-11-29 user results have no raw output attached.
+  - Git commit messages ("M7 implemented", "M4 done", "M3 done", "M0 implemented") do not map to TASKS IDs (e.g. "M7" apparently means M0.7), which makes traceability from a commit to a task manual.
+- **Open questions for M1** (updated 2026-11-29 after the user's decisions; details in DECISIONS.md): **resolved or confirmed:** OQ-004 and P-014 (C-038), OQ-005 (C-039), OQ-006 (C-040), OQ-007 (C-041), OQ-008 and OQ-020 (C-042), OQ-016 (C-043; power-loss behavior pending M6.2), P-003 (C-044), P-004 (C-045), P-019 (C-046), P-025 (C-047). **Still open:** OQ-023 (interpretation details adopted as provisional readings), OQ-024 (numeric bounds for H, debounce_scans, PWM frequency/resolution), OQ-025 (does an 8 KiB blob replacement fit in the 64 KiB NVS partition), OQ-022 (meaning of "reproducible build"). Also: the repository `PLAN.md` is iteration 7 while the approved plan is iteration 8; M1's gate text is taken from the repository copy, so please confirm iteration 8 changes nothing in §2.2, §2.3, §5 and §9 (M1) before M1 starts.
+- **Evidence:** see "Review evidence" above (level H); hardware items listed under "Remaining for Verified".
+
+### M0.10 Board definition: boot-strap pin reservation and D4 policy (follow-up to M0.5)
+- **Status:** Pending
+- **Depends:** M0.5 (Verified)
+- **Decisions:** C-042, C-047, C-041 (19 eligible GPIOs)
+- **Why:** user decision 2026-11-29 (C-042) reserves the exposed boot-strap pins for all functions and confirms `D4`; M0.5 left the boot-strap pins configurable (flag only). This is a code change to a Verified task, so it is a separate task; it must be done before M0.9 is re-reviewed and before M1.5.
+- **Acceptance (host tests, plus target build):**
+  - `board::check_function` rejects `D2`, `D5`, `D12` and `D15` for **every** function (digital input, digital output, PWM, ADC) with a new status distinct from the other rejections, so that M1.5 can name the pin and say it is a reserved boot-strapping pin. `lookup` still finds them.
+  - `D4`: digital input, digital output and PWM accepted; ADC rejected as `Adc2Unsupported`; no boot-strap flag.
+  - `RX0`/`TX0` stay `ConsoleReserved`; input-only, pull, ADC1 and ADC2 behavior of M0.5 unchanged. The M0.5 test `test_boot_strap_pins_identified_but_still_configurable` is replaced by tests of the new rule; the other M0.5 tests still pass.
+  - A host test shows that exactly 19 header pins accept at least one function (25 GPIO header pins − 2 console − 4 boot-strap) and names them.
+  - Mutation-style check as in M0.5 for the new rule (removing a reservation makes a test fail).
+  - `idf.py build` still succeeds (activated shell) and `board_sdk_check.cpp` still compiles; README mapping table wording ("strap … allowed") updated to "reserved".
+  - No GPIO is initialized or driven.
+- **Verify at:** H (physical behavior of `D4` is checked on the target in M2.2/M2.3)
 - **Evidence:** —
 
 ---
@@ -202,24 +256,26 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.1 ADC block filter (median then average)
 - **Status:** Pending
 - **Depends:** M0.4
-- **Decisions:** C-001, C-002, C-003, C-006, P-002
+- **Decisions:** C-001, C-002, C-003, C-006, C-038, P-002
 - **Acceptance (host tests):**
   - Median block of N raw samples followed by average of M medians; a result consumes exactly N×M samples; non-overlapping; no sliding windows.
   - Result produced exactly at block boundaries (not before, not after); partial blocks are never reported; initial result 0.
   - N=M=1 valid; M=65535 with maximum 12-bit samples (4095) produces no overflow (sum ≤ 268365825 in `uint32_t`); average truncates toward zero.
   - Two or more channels with different N/M run independently.
   - Preallocated buffers only; no allocation after construction/initialization.
+  - Filters are driven by sample and block counts only (no time, tick or scan-interval input): a result consumes exactly N×M samples regardless of T (C-038).
 - **Verify at:** H
 - **Evidence:** —
 
 ### M1.2 Filter parameter validation and normalization
 - **Status:** Pending
 - **Depends:** M0.4
-- **Decisions:** C-002, C-003, C-004
+- **Decisions:** C-002, C-003, C-004, C-040
 - **Acceptance (host tests):**
   - N: 254→255 (even increased by one), 1 stays 1, 255 stays 255; 0, negative, 256 and larger values (including values that would wrap if narrowed) rejected **before** narrowing.
   - M: 1 and 65535 accepted; 0, negative, 65536 and larger rejected.
   - H: nonnegative integer; negative rejected; default 0.
+  - These checks operate on already-converted wide integers; the JSON number → integer conversion (finite check, range check on the parsed number, truncation toward zero; C-040) belongs to M1.5. Upper bounds for H and `debounce_scans` are fixed with OQ-024.
 - **Verify at:** H
 - **Evidence:** —
 
@@ -237,7 +293,7 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.4 Digital input debounce
 - **Status:** Pending
 - **Depends:** M0.4
-- **Decisions:** C-007, P-003
+- **Decisions:** C-007, C-044
 - **Acceptance (host tests):**
   - Count of 1 accepts immediately; count K accepts a new state only after K consecutive scans of the same candidate; any differing raw value resets the candidate count; unstable sequences never change the state.
   - Initial reported state 0 until a state is established; counters saturate (no overflow).
@@ -247,29 +303,33 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 
 ### M1.5 Configuration schema: parse, validate, normalize
 - **Status:** Pending
-- **Depends:** M0.3, M0.5, M1.2
-- **Decisions:** C-024, C-028, P-014, P-019, P-003, P-004, OQ-004, OQ-005, OQ-006, OQ-008
+- **Depends:** M0.3, M0.5, M0.10, M1.2
+- **Decisions:** C-024, C-028, C-038, C-039, C-040, C-041, C-042, C-044, C-045, C-046, C-047; OQ-023 and OQ-024 (implement the stated provisional readings and flag any conflict)
 - **Acceptance (host tests):**
-  - Accepts the example JSON in PLAN §5; empty pin map is valid with 10 ms default scan interval.
-  - Rejects: syntax errors, wrong types, non-integer numbers, out-of-range values, duplicate keys, unknown fields, unsupported `version`, unknown board labels, unsupported function for a pin (e.g. output on GPIO34, ADC on ADC2 pin, console pins), unsupported pull, duplicate/reserved/invalid logical names, PWM timer/channel resource conflicts (as far as pure logic can determine), oversize payload — each with a specific error string; the whole configuration is rejected on any error.
-  - Required fields enforced; documented defaults applied to threshold, pull, output initial value, PWM frequency/resolution; digital output initial values 0/1; PWM initial value within `0…2^bits−1`.
-  - Even N normalized in the stored output; normalized JSON is deterministic.
-  - Boot-strap pin use produces a warning (per OQ-008 resolution), not a rejection.
-  - Parser uses cJSON only after bounded-size input check; no unbounded allocation from input size.
+  - Accepts the example JSON in PLAN §5 (all five pins). The empty pin map is valid. The built-in empty configuration uses a 10 ms scan interval. A submitted configuration must contain `version` (= 1), `scan_interval_ms` and `pins` (C-046).
+  - `scan_interval_ms` (C-038): a positive request is rounded **up** to the next 10 ms and exact multiples are kept (7→10, 10→10, 10.5→20, 15→20, a tiny positive value such as 0.001→10); the rule is applied to the requested value including fractions, with floating-point edge cases tested (values just above and just below a multiple of 10). Zero, negative, non-finite (including exponent overflow such as `1e999`) and out-of-range requests are rejected. The rounded interval is validated against the storable / tick-convertible maximum (derived from the stored type, the tick-count type and the 64-bit N×M×T arithmetic, then recorded in `DECISIONS.md`/`README.md`) before any conversion to ticks: the largest accepted value is accepted and a request that rounds above it is rejected. The effective (rounded) value is what the normalized JSON stores. The ms→ticks conversion is a separate, tested step.
+  - Number handling (C-040): numbers with fractions or exponents are accepted for integer fields; the parsed number must be finite and within the field's permitted range **before** the truncating cast (3.9→3, 1e2→100 where permitted; 0.9 rejected for M, 255.5 rejected for N, −0.5 rejected for nonnegative fields); strings, booleans and null where a number is required are rejected as wrong types.
+  - Structure (C-040): cJSON is used directly; the document must be complete with no trailing content (the cJSON option or check that achieves this is verified from the fetched header and tested with inputs such as `{}x`, `{} {}` and truncated text); duplicate keys in every object (top level, `pins`, each pin) and unknown fields are detected from the cJSON tree; fields not defined for a pin's function count as unknown (OQ-023 d); syntax errors rejected; the whole configuration is rejected on any error and the previous stored configuration is untouched.
+  - Names (C-039): `[A-Za-z0-9_-]{1,32}`, case-sensitive; unique across all inputs and outputs; `availability`, `config`, `request`, `response` rejected, `Config` accepted; boundary lengths 0, 1, 32, 33 and non-ASCII, separator and wildcard characters tested.
+  - Board rules through `components/board` (C-047, C-042, C-044), each with a specific error string: unknown label; non-configurable header position; console pins; **`D2`, `D5`, `D12`, `D15` rejected for every function with an error that names the pin and states that it is a reserved boot-strapping pin (replaces the former warning-only criterion)**; `D4` accepted for digital input, digital output and PWM and rejected for ADC (ADC2); output or PWM on an input-only pin; ADC on a non-ADC1 pin; pull-up or pull-down on a pin without internal pulls; PWM timer/channel conflicts as far as pure logic can determine (M2.1 completes this).
+  - Required fields enforced per function (ADC: `median_length`, `average_length`; digital input: `debounce_scans`); defaults applied for `threshold` 0, `pull` none, digital-output `initial_value` 0, PWM `frequency_hz` 1000, `resolution_bits` 10 and `initial_value` 0 (C-045, C-046); digital output initial value 0 or 1; PWM initial value within `0…2^bits−1`.
+  - Normalization: even N becomes N+1 (254→255); the normalized JSON contains the effective interval, the defaults and the normalized lengths, is deterministic (same input gives the same bytes) and idempotent (normalizing the normalized output gives the same bytes); its size is checked against the 8,192-byte cap before it is returned.
+  - Limits (C-041): input larger than 8,192 bytes is rejected before parsing and before allocating; exactly 8,192 bytes is accepted; a full valid pin map (all 19 eligible pins with maximum-length names; if peripheral limits make some 19-pin combinations invalid, the valid combination with the largest normalized text) normalizes to at most 8,192 bytes, shown by a test.
+  - The parser calls cJSON only after the bounded-size check; no allocation proportional to untrusted size happens before that check.
 - **Verify at:** H
 - **Evidence:** —
 
 ### M1.6 Configuration persistence in NVS with safe default
 - **Status:** Pending
 - **Depends:** M1.5
-- **Decisions:** C-026, C-028, OQ-007, OQ-016, V-005
+- **Decisions:** C-026, C-028, C-041, C-043 (OQ-016 policy), V-005, V-018, OQ-025
 - **Acceptance:**
-  - Normalized JSON stored as one NVS value; commit completes before success is reported; identical writes are skipped (no flash wear).
-  - Stored configuration is re-validated at startup; if missing or invalid, an empty safe I/O configuration is used, management access is preserved, the failure is logged, and stored data is **not** erased.
+  - The normalized JSON is stored as one blob (`nvs_set_blob`) under an application key in the existing 64 KiB `nvs` partition, at most 8,192 bytes; it is validated before writing; identical writes are skipped (no flash wear); success is reported only after `nvs_set_blob()` **and** `nvs_commit()` both succeed; write failures are reported without promising what an interrupted update leaves after reboot.
+  - The stored configuration is re-validated at every startup; if it is missing or invalid, the safe empty I/O configuration is used, management stays available where possible, the failure is logged, and the stored data is **preserved** (not erased) for diagnosis. A newly stored configuration becomes active only after an explicit reboot (C-010).
   - Active and stored configurations are separate objects.
-  - Storage is behind a narrow interface so host tests can fake it (host: invalid set leaves prior stored config intact, write failure reported explicitly, identical write skipped).
-  - On target: store, reboot, read back (T).
-- **Verify at:** H for logic; T for NVS behavior (power-loss behavior is M6.2)
+  - Storage is behind a narrow interface so host tests can fake it (host: an invalid set leaves the prior stored config intact; a `set_blob` failure and a `commit` failure are each reported explicitly and never as success; an identical write is skipped).
+  - On target: store, reboot, read back (T). On target: replacing an 8,192-byte normalized blob with a different 8,192-byte blob, repeatedly, while the Wi-Fi/PHY data and the MQTT settings are present in the same partition, succeeds (V-018: the new value is written before the old one is erased and fragmentation can fail large blobs); the result is recorded. If it fails, it is reported to the user before the partition size is changed (OQ-025).
+- **Verify at:** H for logic; T for NVS behavior and capacity (power-loss behavior is M6.2)
 - **Evidence:** —
 
 ### M1.7 M1 gate review
@@ -288,10 +348,11 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 ### M2.1 Resource plan and conflict validation
 - **Status:** Pending
 - **Depends:** M0.5, M1.5
-- **Decisions:** P-004
+- **Decisions:** C-041, C-045, OQ-024
 - **Acceptance:**
   - Verified from `driver/ledc.h` and docs: number of LEDC timers/channels, speed modes and frequency/resolution relationship on ESP32; the actual achievable frequency/resolution is checked at configuration time (e.g. via `ledc_find_suitable_duty_resolution` or equivalent) and invalid combinations rejected.
   - PWM pins sharing a timer require identical frequency/resolution; conflicts rejected with a specific error.
+  - Peripheral capacity limits are derived and recorded: the maximum number of PWM pins (LEDC timers, channels, speed modes) and the accepted `frequency_hz` / `resolution_bits` ranges (OQ-024); at most 6 ADC1 pins; the overall pin count is bounded by the 19 eligible GPIOs (C-041).
   - Host tests for the pure part; ADC1-only and input-only rules reused from the board definition.
 - **Verify at:** H (hardware behavior in M2.3)
 - **Evidence:** —
@@ -299,21 +360,23 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 ### M2.2 Digital input and output drivers
 - **Status:** Pending
 - **Depends:** M2.1
-- **Decisions:** P-003
+- **Decisions:** C-042, C-044
 - **Acceptance:**
   - `esp_driver_gpio` configuration for inputs (pull none/up/down) and outputs with initial level; all `esp_err_t` checked.
   - Initial outputs applied before any network start.
   - On target: input reads a known level; output drives its initial value (T).
+  - On target: `D4` (GPIO4) works as a digital input and as a digital output on this dev board, with clean boots across resets: the dev-board wiring check required by C-042 (T).
 - **Verify at:** T
 - **Evidence:** —
 
 ### M2.3 PWM outputs (LEDC)
 - **Status:** Pending
 - **Depends:** M2.1
-- **Decisions:** P-004
+- **Decisions:** C-045, C-042
 - **Acceptance:**
   - Configured frequency/resolution applied; duty 0…(2^bits−1) accepted, out-of-range rejected, not clamped; initial duty applied at startup; calls serialized (duty APIs are not thread-safe per the header).
   - On target: measured/observed output matches commanded duty at the default and at least one non-default frequency/resolution (T); measurement method recorded.
+  - On target: `D4` (GPIO4) as a PWM output on this dev board, with clean boots across resets (dev-board wiring check, C-042) (T).
 - **Verify at:** T
 - **Evidence:** —
 
@@ -332,12 +395,14 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 ### M2.5 Periodic acquisition task
 - **Status:** Pending
 - **Depends:** M1.1, M1.3, M1.4, M2.2, M2.4
-- **Decisions:** C-005, OQ-004
+- **Decisions:** C-005, C-038 (OQ-004 resolved)
 - **Acceptance:**
-  - One periodic FreeRTOS task, absolute-period scheduling, no unbounded catch-up; common interval T for all ADC and digital inputs; overruns counted.
+  - One **unpinned** (no core affinity) FreeRTOS task using `xTaskDelayUntil()` for ADC1 and digital inputs, with a common interval T for all of them; T comes from the effective (already rounded up) `scan_interval_ms` of the active configuration (C-038); the ms→ticks conversion is the tested M1.5 step. Filters count samples and blocks directly and take no time input. `CONFIG_FREERTOS_HZ` stays 100; the build must fail if the 10 ms granularity assumption stops holding (e.g. a `static_assert` on `CONFIG_FREERTOS_HZ`), and setting it explicitly in `sdkconfig.defaults` is considered when implementing.
+  - Overruns are counted, and missed scan slots are skipped: after a delay the next wake-up is re-anchored to the next future slot, so no burst of back-to-back samples ever follows. The `xTaskDelayUntil` return-value semantics and the tick-conversion overflow behavior are verified from the installed v6.1.1 FreeRTOS headers before use. The slot-skip/overrun arithmetic is host-tested where it is pure logic (including tick-counter wraparound).
   - Per scan: one raw sample per enabled ADC channel; digital inputs debounced by scan count; filter buffers allocated at init only; no network, flash or verbose logging in the loop.
   - Latest results available via snapshot/coalescing (no unbounded queue).
   - On target: three or more ADC channels with different N/M operate independently; debounce follows scan count (T).
+  - On target: a deliberately injected delay longer than one scan period (test method recorded) produces counted overrun(s) and no burst of back-to-back scans (T).
 - **Verify at:** T
 - **Evidence:** —
 
@@ -366,6 +431,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 - **Status:** Pending
 - **Depends:** M2.5
 - **Acceptance:**
+  - Timing is measured on the target **before** any change to the scan task's core affinity is considered; the task stays unpinned unless the recorded measurements justify otherwise (C-038). Measured jitter is reported against the 10 ms tick granularity.
   - Scan period jitter, overrun count, free heap before/after configuration, task stack high-water marks, and firmware size are measured on the target with the method stated; only measured numbers are recorded; limitations noted (no hard real-time claim).
 - **Verify at:** T
 - **Evidence:** —
@@ -408,11 +474,12 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 ### M3.3 Local console commands and MQTT settings storage
 - **Status:** Pending
 - **Depends:** M2.7
-- **Decisions:** P-020, OQ-007
+- **Decisions:** P-020, C-039, C-041, V-018
 - **Acceptance:**
   - `esp_console` commands `help`, `status`, `reboot`, `mqtt_get`, `mqtt_set` (broker URI, optional credentials, base path, station name) with argument parsing via the SDK's argtable/console facilities; `flush_all` may be registered later in M5.3.
   - MQTT settings stored in a separate application NVS namespace; credentials never printed (`mqtt_get` redacts); full arguments never logged; changes apply after reboot.
-  - Validation of station name/base path per OQ-005; malformed arguments rejected with `ERROR <reason>`.
+  - Validation of the station name and base path per C-039 (each segment `[A-Za-z0-9_-]{1,32}`; base path non-empty, at most 128 bytes, single slashes, no leading or trailing slash); malformed arguments rejected with `ERROR <reason>`.
+  - Command text is limited to 1,024 bytes excluding the terminator (C-041): the console line buffer is raised from the 256-byte SDK default (V-018; `max_cmdline_length` of at least 1,025 if the terminator counts, to be verified); an over-length line is rejected, not truncated or split; checked on target with a 1,024-byte and a 1,025-byte line (T).
   - On target: set, reboot, read back (redacted) (T).
 - **Verify at:** T
 - **Evidence:** —
@@ -524,9 +591,10 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 ### M5.1 Bounded message reassembly
 - **Status:** Pending
 - **Depends:** M4.1
-- **Decisions:** OQ-007
+- **Decisions:** C-041
 - **Acceptance:**
   - Fragmented MQTT messages (using the event's offset/total length fields, verified in the header) are reassembled into a bounded buffer; oversize or inconsistent fragment sequences are rejected without allocation proportional to the claimed size; maximum documented.
+  - The caps are 8,192 bytes for JSON and 1,024 bytes for command text (C-041): a message whose `total_data_len` exceeds the cap is rejected before any buffer is allocated, and the buffer never grows beyond the cap.
   - Host tests for the reassembly logic; target test with a payload larger than one MQTT event chunk (T).
 - **Verify at:** H + T
 - **Evidence:** —
@@ -543,11 +611,12 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 ### M5.3 Shared command processor
 - **Status:** Pending
 - **Depends:** M3.3, M5.2
-- **Decisions:** P-020
+- **Decisions:** P-020, C-041
 - **Acceptance:**
   - One set of handlers for `help`, `status`, `reboot`, `flush_all` reachable from the local console and from the MQTT `request` topic; `mqtt_get`, `mqtt_set`, `wifi_reset` are local-only and rejected over MQTT; responses return through the originating transport (not direct UART writes for MQTT requests); `OK` / `ERROR <reason>` format.
   - Malformed or unauthorized commands rejected; `status` shows no secrets.
   - Internal automatic flush does not go through the text parser.
+  - MQTT `request` text is limited to 1,024 bytes excluding the terminator (C-041); longer requests are rejected before any reassembly allocation. ESP-MQTT's default buffer is 1,024 bytes (V-013), so requests near the limit can arrive fragmented (M5.1).
   - **QoS 2 for textual commands (C-014):** the device subscribes to `<P>request` at QoS 2 and publishes every response on `<P>response` at QoS 2, non-retained. Verified against a real broker by observation (subscription QoS granted, published QoS and retain flag of the response); the ESP-MQTT subscribe/publish API and event fields used are verified from the fetched headers first. If the broker downgrades QoS, that is reported rather than hidden.
 - **Verify at:** T
 - **Evidence:** —
@@ -555,10 +624,11 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 ### M5.4 `config/get` and `config/set`
 - **Status:** Pending
 - **Depends:** M5.2, M1.6
-- **Decisions:** C-025, C-027, P-015
+- **Decisions:** C-025, C-027, C-040, C-041, C-043, C-046, P-015
 - **Acceptance:**
   - Subscriptions at QoS 2; replies at QoS 2, not retained. `config/get` (empty payload) publishes stored normalized JSON on `config`; failures reported on `config/result`.
   - `config/set` validates (M1.5), persists (M1.6), and publishes `config/result` such as `{"success":true,"reboot_required":true}` or `{"success":false,"error":"..."}`; persistence failure reported explicitly; no automatic reboot; active configuration unchanged until reboot.
+  - A `config/set` payload larger than 8,192 bytes is rejected with an error on `config/result` before parsing or allocating a buffer; `config/get` returns the stored normalized JSON (at most 8,192 bytes) including the effective `scan_interval_ms`.
   - Empty device can be configured remotely; invalid JSON leaves the prior stored config intact (T).
 - **Verify at:** T
 - **Evidence:** —
@@ -606,7 +676,8 @@ Gate (PLAN §9): all previous gates pass on real target; measured scan timing, h
 ### M6.2 Power-cycle and interrupted-write tests
 - **Status:** Pending
 - **Depends:** M6.1
-- **Acceptance:** repeated power cycles, including power removal during configuration writes, leave either the old or the new valid configuration, or (if neither is readable) the safe empty configuration with management access; observed results recorded; V-005 power-loss question answered from evidence.
+- **Decisions:** C-043, OQ-016, V-005, V-018
+- **Acceptance:** the storage policy is confirmed (C-043) but the power-loss behavior is **not known in advance and is determined here**: interrupted replacements (power removed at varying points during the `nvs_set_blob` / `nvs_commit` of an 8,192-byte replacement, plus repeated plain power cycles) are tested; for every run the outcome is recorded: the old valid configuration, the new valid configuration, or the safe empty fallback with management access and the stored data preserved; no outcome is promised in advance; write failures are reported; the V-005/OQ-016 power-loss question is answered from the recorded evidence.
 - **Verify at:** T
 - **Evidence:** —
 
@@ -620,7 +691,7 @@ Gate (PLAN §9): all previous gates pass on real target; measured scan timing, h
 ### M6.4 Extreme parameters and malformed input
 - **Status:** Pending
 - **Depends:** M6.1
-- **Acceptance:** maximum filter sizes (N=255, M=65535), N=M=1, malformed/oversize MQTT payloads, malformed commands and JSON behave as specified; scan overruns measured under load (T).
+- **Acceptance:** maximum filter sizes (N=255, M=65535), N=M=1, malformed/oversize MQTT payloads, malformed commands and JSON behave as specified, including the 8,192/8,193-byte JSON and 1,024/1,025-byte command boundaries (C-041), `scan_interval_ms` rounding (7, 10, 10.5, 15; C-038) and numeric truncation (3.9, 1e2; C-040) through the real MQTT path; scan overruns measured under load (T).
 - **Verify at:** T
 - **Evidence:** —
 
@@ -641,7 +712,7 @@ Gate (PLAN §9): all previous gates pass on real target; measured scan timing, h
 ### M6.7 Release documentation
 - **Status:** Pending
 - **Depends:** M6.6
-- **Acceptance:** `README.md`/docs cover commissioning, JSON schema with examples, MQTT topic contract, command syntax, electrical limits (3.3 V logic, ADC range, strapping pins, startup states), recovery procedures, known limitations and the retained-output behavior; each example validated against the implementation.
+- **Acceptance:** `README.md`/docs cover commissioning, JSON schema with examples, MQTT topic contract, command syntax, electrical limits (3.3 V logic, ADC range, strapping pins, startup states), recovery procedures, known limitations (including the 10 ms scan-interval granularity and the round-up rule, C-038; the name and size limits, C-039, C-041; the reserved boot-strap pins and the `D4` policy, C-042) and the retained-output behavior; each example validated against the implementation.
 - **Verify at:** T
 - **Evidence:** —
 

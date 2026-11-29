@@ -24,7 +24,7 @@ Do not install or switch to a different ESP-IDF version without explicit approva
 
 ### Dependencies outside the SDK
 
-ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first `idf.py build` downloads them into the git-ignored `managed_components/`. No application code uses them yet.
+ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review). No application code uses them yet.
 
 | Component | Purpose | Resolved version |
 |---|---|---|
@@ -47,7 +47,7 @@ Status: **verified** (M0.1, 2026-11-28): activation succeeded and `idf.py --vers
 
 ## Build, flash and monitor
 
-Build (**verified**, task M0.2, 2026-11-28, from a clean working tree). Run in an activated shell (see above), in the repository root:
+Build (**verified**, task M0.2, 2026-11-28, from a clean working tree; re-verified from a fresh `git clone` of the committed HEAD in the M0.9 review, 2026-11-29: exit 0, no warnings, same app size, builds are not byte-identical between checkouts, `DECISIONS.md` OQ-022). Run in an activated shell (see above), in the repository root:
 
 ```
 idf.py set-target esp32   # creates sdkconfig (git-ignored) and build/ (git-ignored)
@@ -56,7 +56,7 @@ idf.py build
 
 Result observed: build succeeds with no compiler warnings (the build uses `-Werror`); the minimal application with the console is 0x2f540 bytes (0x22ba0 before the console). Flags in effect: `-std=gnu++26 -fno-exceptions -fno-rtti` (SDK defaults; see `DECISIONS.md` C-029, V-011).
 
-Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run (a from-scratch `set-target` build was not re-run).
+Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run. A from-scratch build (fresh clone, `idf.py set-target esp32`, `idf.py build`; M0.9 review, 2026-11-29) compiled it without that step.
 
 Flash (**verified**, task M0.7, 2026-11-28, on the target board; run in an activated shell, board connected; the serial device here was `/dev/ttyUSB0` — yours may differ):
 
@@ -78,7 +78,7 @@ Do **not** run `erase-flash` unless you intend to wipe stored configuration and 
 
 ## Tests
 
-Host tests of pure logic (**verified**, task M0.4, 2026-11-28; board-definition tests added and run in M0.5, 2026-11-29: 2 test executables, all passing): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
+Host tests of pure logic (**verified**, task M0.4, 2026-11-28; board-definition tests added and run in M0.5, 2026-11-29: 2 test executables, all passing; re-run from a fresh clone in the M0.9 review, 2026-11-29, including the failing-demo exit code 8): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
 
 ```
 host_test/run.sh                          # configure, build, run all host tests; non-zero exit on failure
@@ -91,7 +91,7 @@ Target (hardware) tests: **pending** (per task acceptance criteria in `TASKS.md`
 
 ## Board definition (M0.5 host-tested; labels physically confirmed in M0.8)
 
-`components/board/include/board.hpp` is a header-only, platform-independent C++20 table of the 25 GPIO header pins plus the four non-configurable positions, with simple queries: `board::lookup(label)`, `board::check_function(pin, function)`, `board::check_pull(pin, pull)`, `board::check_table(...)` (design and choices: `DECISIONS.md` P-025; SDK facts: V-017). GPIO and ADC1 channel numbers are the native ESP-IDF values. It does not initialize or drive any pin. The labels are the mapping of `PLAN.md` §2.1, which the user confirmed against the physical board on 2026-11-29 (M0.8; user-reported visual inspection, no differences). Boot-strap flags follow PLAN and the ESP32 datasheet; they are not checkable against the SDK, and the electrical behavior of the pins has not been tested.
+`components/board/include/board.hpp` is a header-only, platform-independent C++20 table of the 25 GPIO header pins plus the four non-configurable positions, with simple queries: `board::lookup(label)`, `board::check_function(pin, function)`, `board::check_pull(pin, pull)`, `board::check_table(...)` (design and choices: `DECISIONS.md` C-047, formerly P-025; SDK facts: V-017). GPIO and ADC1 channel numbers are the native ESP-IDF values. It does not initialize or drive any pin. The labels are the mapping of `PLAN.md` §2.1, which the user confirmed against the physical board on 2026-11-29 (M0.8; user-reported visual inspection, no differences). Boot-strap flags follow PLAN and the ESP32 datasheet; they are not checkable against the SDK, and the electrical behavior of the pins has not been tested.
 
 Mapping as implemented and confirmed on the board (USB connector at top, both columns read top to bottom). "Strap" = boot-strapping pin (allowed, startup constraints apply); "ADC2" = rejected for ADC in v1; "input-only" = no output/PWM and no internal pull.
 
@@ -115,6 +115,8 @@ Mapping as implemented and confirmed on the board (USB connector at top, both co
 
 GPIO0 is a strapping pin but is not on these headers. Labels are matched exactly (case-sensitive) and without the "(16)"-style hints shown in `PLAN.md`.
 
+**Decided, not yet implemented (2026-11-29, `DECISIONS.md` C-042):** `D2`, `D5`, `D12` and `D15` will be reserved and rejected for every function, and `D4` is allowed for digital input/output/PWM (not ADC). The table and the code above still describe the M0.5 behavior (strap pins allowed, flagged) until follow-up task M0.10 is done.
+
 ### Physical pin-label verification (M0.8) — verified by the user, 2026-11-29
 
 Procedure (visual inspection only: no probing, no jumpers, no firmware needed, nothing is driven):
@@ -124,7 +126,7 @@ Procedure (visual inspection only: no probing, no jumpers, no firmware needed, n
 3. Compare the printed text at each position, both columns top to bottom, with the table above, noting exactly what is printed wherever it differs (for example `VP`/`VN` vs `SVP`/`SVN`, `D<n>` vs `IO<n>`, extra numbers in parentheses).
 4. Check the six ADC1 pins (`VP`, `VN`, `D32`, `D33`, `D34`, `D35`), `EN`, `3V3`, `VIN`, both `GND`, and any extra header pins.
 
-Result (reported by the user; not observed by the agent): module marking `WROOM-32` (suffix not stated); 15 pins per side; labels `VN`/`VP` and the `D<n>` style; every position, `RX2`/`TX2`/`RX0`/`TX0`, `EN`/`3V3`/`VIN`/`GND` and the ADC1 pins match the table. No discrepancy with `PLAN.md` §2.1. `DECISIONS.md` OQ-021 (GPIO16/17) is resolved by this; OQ-020 (GPIO4 and the strapping list) remains open.
+Result (reported by the user; not observed by the agent): module marking `WROOM-32` (suffix not stated); 15 pins per side; labels `VN`/`VP` and the `D<n>` style; every position, `RX2`/`TX2`/`RX0`/`TX0`, `EN`/`3V3`/`VIN`/`GND` and the ADC1 pins match the table. No discrepancy with `PLAN.md` §2.1. `DECISIONS.md` OQ-021 (GPIO16/17) is resolved by this; OQ-020 (GPIO4 and the strapping list) was later resolved by the user (C-042).
 
 ## Configuration, protocol and commissioning
 
