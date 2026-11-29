@@ -84,6 +84,12 @@ target_include_directories(test_config_store PRIVATE ${CONFIG_STORE_DIR}/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
 target_link_libraries(test_config_store PRIVATE cjson)
 
+# PWM resource plan and conflict validation (M2.1): timer sharing, capacity limits and the LEDC achievability rule.
+add_host_test(test_pwm_resources test_pwm_resources.cpp ${APP_CONFIG_DIR}/app_config.cpp)
+target_include_directories(test_pwm_resources PRIVATE ${APP_CONFIG_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
+                           ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+target_link_libraries(test_pwm_resources PRIVATE cjson)
+
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
 if(HOST_TEST_DEMO_FAIL)

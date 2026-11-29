@@ -270,6 +270,18 @@ bool parse_pin(const cJSON *entry, Configuration &config, std::string &error)
         if (!read_int(entry, "resolution_bits", false, where, v, error)) return false;
         const int64_t bits = v ? *v : kDefaultPwmResolutionBits;
         if (bits < 1 || bits > kMaxPwmResolutionBits) { error = range_error(where, "resolution_bits", "1..20"); return false; }
+        switch (check_pwm_pair(static_cast<uint32_t>(frequency), static_cast<uint8_t>(bits))) {
+        case PwmPairStatus::Ok:
+            break;
+        case PwmPairStatus::TooFast:
+            error = where + ": frequency_hz " + std::to_string(frequency) + " with resolution_bits " + std::to_string(bits) +
+                    " cannot be achieved by the LEDC timer: reduce frequency_hz or resolution_bits";
+            return false;
+        case PwmPairStatus::TooSlow:
+            error = where + ": frequency_hz " + std::to_string(frequency) + " with resolution_bits " + std::to_string(bits) +
+                    " cannot be achieved by the LEDC timer: increase frequency_hz or resolution_bits";
+            return false;
+        }
         if (!read_int(entry, "initial_value", false, where, v, error)) return false;
         const int64_t initial = v ? *v : 0;
         if (initial < 0 || initial > (int64_t{1} << bits) - 1) { error = range_error(where, "initial_value", "0..2^resolution_bits-1"); return false; }
@@ -369,6 +381,49 @@ std::optional<std::string> serialize(const Configuration &config)
     return out;
 }
 
+PwmPlanResult plan_pwm(const Configuration &config)
+{
+    PwmPlanResult result;
+    PwmPlan &plan = result.plan;
+    for (std::size_t i = 0; i < kPinCount; ++i) {  // board-table order: deterministic
+        const PinConfig &pin = config.pins[i];
+        if (!pin.used || pin.function != board::Function::Pwm) {
+            continue;
+        }
+        const std::string label(board::kPins[i].label);
+        const PwmPairStatus status = check_pwm_pair(pin.frequency_hz, pin.resolution_bits);
+        if (status != PwmPairStatus::Ok) {
+            result.error = label + ": frequency_hz " + std::to_string(pin.frequency_hz) + " with resolution_bits " +
+                           std::to_string(pin.resolution_bits) + " cannot be achieved by the LEDC timer: " +
+                           (status == PwmPairStatus::TooFast ? "reduce" : "increase") + " frequency_hz or resolution_bits";
+            return result;
+        }
+        if (plan.channel_count == kMaxPwmChannels) {
+            result.error = label + ": PWM channel limit exceeded: at most " + std::to_string(kMaxPwmChannels) + " PWM pins are supported";
+            return result;
+        }
+        std::size_t timer = plan.timer_count;
+        for (std::size_t t = 0; t < plan.timer_count; ++t) {  // identical pairs share a timer
+            if (plan.timers[t].frequency_hz == pin.frequency_hz && plan.timers[t].resolution_bits == pin.resolution_bits) {
+                timer = t;
+                break;
+            }
+        }
+        if (timer == plan.timer_count) {
+            if (plan.timer_count == kMaxPwmTimers) {
+                result.error = label + ": PWM timer limit exceeded: at most " + std::to_string(kMaxPwmTimers) +
+                               " distinct frequency/resolution pairs are supported (this pin needs another one)";
+                return result;
+            }
+            plan.timers[plan.timer_count++] = PwmTimer{pin.frequency_hz, pin.resolution_bits};
+        }
+        plan.channels[plan.channel_count] = PwmChannel{i, static_cast<uint8_t>(plan.channel_count), static_cast<uint8_t>(timer)};
+        ++plan.channel_count;
+    }
+    result.ok = true;
+    return result;
+}
+
 ParseResult parse(std::string_view json)
 {
     ParseResult result;
@@ -433,6 +488,12 @@ ParseResult parse(std::string_view json)
             result.config = Configuration{};
             return result;
         }
+    }
+
+    if (const PwmPlanResult plan = plan_pwm(result.config); !plan.ok) {
+        error = plan.error;
+        result.config = Configuration{};
+        return result;
     }
 
     std::optional<std::string> normalized = serialize(result.config);

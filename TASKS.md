@@ -328,9 +328,9 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
   - Not done / not claimed: PWM timer/channel conflicts and the LEDC achievability rule (M2.1; M1.5 enforces only the static ranges, P-026 (5)); NVS persistence and "previous stored configuration untouched" (M1.6: here the function returns a new result and never writes anything); MQTT `config/set` and `config/result` formatting and JSON escaping of error text (M5; error text only echoes syntactically valid names); the `CONFIG_FREERTOS_HZ == 100` build check (M2.5); no hardware test.
 
 ### M1.6 Configuration persistence in NVS with safe default
-- **Status:** Verified for check 1 (host H; target T, passed 2026-11-29). **OQ-025 is PENDING:** the stress part is now opt-in (default OFF) and has not passed on the ESP32 in that form; see the 2026-11-29 note below.
+- **Status:** Verified (2026-11-29; host logic and target build at level H; target checks at level T: check 1 passed, and the OQ-025 capacity runs passed twice on the board in the always-on build; the user accepted those runs as the OQ-025 evidence on 2026-11-29, see the M1.7 entry). The opt-in stress variant was built but **never run on the board**; repeating it solely to verify the switch was waived by the user.
 - **Depends:** M1.5
-- **Decisions:** C-026, C-028, C-041, C-043 (OQ-016 policy), V-005, V-018, V-022, V-023, P-032 (design), OQ-025 (PENDING: opt-in stress test not yet passed on the ESP32)
+- **Decisions:** C-026, C-028, C-041, C-043 (OQ-016 policy), V-005, V-018, V-022, V-023, P-032 (design), OQ-025 (accepted by the user 2026-11-29 on the two on-device runs)
 - **Acceptance:**
   - The normalized JSON is stored as one blob (`nvs_set_blob`) under an application key in the existing 64 KiB `nvs` partition, at most 8,192 bytes; it is validated before writing; identical writes are skipped (no flash wear); success is reported only after `nvs_set_blob()` **and** `nvs_commit()` both succeed; write failures are reported without promising what an interrupted update leaves after reboot.
   - The stored configuration is re-validated at every startup; if it is missing or invalid, the safe empty I/O configuration is used, management stays available where possible, the failure is logged, and the stored data is **preserved** (not erased) for diagnosis. A newly stored configuration becomes active only after an explicit reboot (C-010).
@@ -362,14 +362,32 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 - **Not done / not claimed:** startup wiring in `main.cpp` and live I/O activation (M2.7); the console staying available when the stored configuration is invalid is by construction (`load()` never fails or blocks and `main.cpp` is not changed here) but is not demonstrated before M2.7; power-loss and interrupted-write behavior (M6.2); the product's stack use for `parse()`/`ConfigStore` (only the check application's was measured).
 - **Evidence:** host (H), target-build (H) and target (T) evidence above.
 
-- **2026-11-29 change (opt-in OQ-025):** in `target_test/` the OQ-025 stress test is behind the Kconfig option `CONFIG_M16_OQ025_STRESS` (`target_test/main/Kconfig.projbuild`, default `n`; enable with `idf.py -DM16_OQ025_STRESS=ON set-target esp32`, which adds `target_test/sdkconfig.defaults.stress`). The default build runs only the JSON save → reboot → read-back check and prints `M16 OQ025 SKIPPED`. The repeated replacements and the stand-in NVS writes are compiled only with the option. Build results: default build exit 0, 0 warnings, 0x2da40 bytes; stress build exit 0, 0 warnings, 0x2e250 bytes; the stress-only strings are present only in the stress binary. The regular host suite (8 executables, all passing) and the production firmware (0x2f540 bytes, 0 warnings) are unchanged. **Not yet run on the ESP32 in the opt-in form.** Previous target evidence above was from the always-on build and stays as history.
+- **2026-11-29 change (opt-in OQ-025):** in `target_test/` the OQ-025 stress test is behind the Kconfig option `CONFIG_M16_OQ025_STRESS` (`target_test/main/Kconfig.projbuild`, default `n`; enable with `idf.py -DM16_OQ025_STRESS=ON set-target esp32`, which adds `target_test/sdkconfig.defaults.stress`). The default build runs only the JSON save → reboot → read-back check and prints `M16 OQ025 SKIPPED`. The repeated replacements and the stand-in NVS writes are compiled only with the option. Build results: default build exit 0, 0 warnings, 0x2da40 bytes; stress build exit 0, 0 warnings, 0x2e250 bytes; the stress-only strings are present only in the stress binary. The regular host suite (8 executables, all passing) and the production firmware (0x2f540 bytes, 0 warnings) are unchanged. **The opt-in variant has not been run on the ESP32 (waived by the user on 2026-11-29: repeating the stress test only to verify the switch).** The target evidence above was from the always-on build; the user accepted it as the OQ-025 capacity evidence for the tested partition contents.
 
 ### M1.7 M1 gate review
-- **Status:** Pending
-- **Depends:** M1.1–M1.6
-- **Acceptance:** Every M1 gate item mapped to a named passing test (or marked unmet); host test command and output recorded; target NVS read/write evidence recorded or explicitly marked not done.
+- **Status:** Verified (2026-11-29; evidence level H for every gate item, T for the NVS read/write evidence; the M1 gate is **closed**)
+- **Depends:** M1.1–M1.6 (all Verified)
+- **Decisions:** OQ-025 (accepted by the user 2026-11-29), C-043
+- **Acceptance:** Every M1 gate item mapped to a named passing test (or marked unmet); host test command and output recorded; target NVS read/write evidence recorded or explicitly marked not done. — **Met** (below).
 - **Verify at:** H (+T for NVS)
-- **Evidence:** —
+- **Host command and output (2026-11-29, activated ESP-IDF v6.1.1 shell, repository root):** `host_test/run.sh` → exit 0; ctest "100% tests passed, 0 tests failed out of 8"; `test_smoke` 3, `test_board` 26, `test_block_filter` 11, `test_filter_params` 13, `test_publication` 10, `test_debounce` 10, `test_config` 16, `test_config_store` 11 tests, all "0 Failures 0 Ignored" (100 tests). Every test named below was found by name as `:PASS` in the per-executable output of this run.
+- **M1 gate (PLAN §9) mapped to evidence (all level H, host tests):**
+  - Even N normalized (254→255): `test_filter_params::test_even_median_length_is_increased_by_one_after_the_range_check`; `test_config::test_filter_numbers_follow_the_valueint_rules` (through JSON: 254→255, 4→5).
+  - N=256, 0 and negative rejected: `test_filter_params::test_median_length_rejects_zero_negative_and_out_of_range`, `…_rejects_values_that_would_wrap_into_the_valid_range`, `…_accepts_exactly_1_to_255_over_a_wide_sweep`.
+  - M=65535 works without overflow: `test_block_filter::test_m_65535_at_raw_4095_does_not_overflow`, `…_with_mixed_values_matches_the_reference`; `test_filter_params::test_validated_extremes_construct_the_existing_filter`.
+  - M=0 and 65536 rejected: `test_filter_params::test_average_length_rejects_zero_negative_and_out_of_range`, `…_rejects_values_that_would_wrap_into_the_valid_range`, `…_accepts_exactly_1_to_65535_over_a_wide_sweep`.
+  - N=M=1 works: `test_block_filter::test_n_equals_m_equals_1_reports_every_sample`.
+  - Independent channels: `test_block_filter::test_independent_instances_with_different_n_and_m`; `test_publication::test_channels_keep_independent_baselines`; `test_debounce::test_independent_instances`.
+  - Exact block boundaries: `test_block_filter::test_result_exactly_on_sample_n_times_m_across_successive_cycles`, `…_initial_result_is_zero_and_partial_input_never_reports`, `…_blocks_are_non_overlapping_and_do_not_leak_into_each_other`.
+  - Strict threshold equality does not publish: `test_publication::test_increases_decreases_and_equality_with_h`, `…_difference_is_widened_so_large_decreases_and_extremes_are_correct`.
+  - Debounce rejects unstable sequences: `test_debounce::test_unstable_sequences_never_change_the_state`, `…_a_differing_raw_value_restarts_the_count`, `…_matches_the_reference_model_on_pseudo_random_scans`.
+  - Invalid config leaves the prior stored config intact: `test_config_store::test_invalid_update_preserves_stored_data_and_never_touches_storage`, `…_failed_save_leaves_active_and_the_durable_blob_as_they_were`, `…_startup_fallback_preserves_missing_unreadable_and_invalid_stored_data`.
+  - M1 scope items (schema validation, normalization, safe empty default, NVS configuration): `test_config::test_plan_example_is_accepted_and_normalized_deterministically`, `…_normalization_is_idempotent_for_varied_inputs`, `…_whole_configuration_is_rejected_on_any_error`, `…_full_valid_pin_map_fits_in_the_8192_byte_normalized_form` (2,615 bytes against the 8,192-byte limit); `test_config_store::test_startup_with_nothing_stored_uses_the_empty_configuration`, `…_successful_save_leaves_the_active_configuration_unchanged_until_reboot`.
+  - **Unmet gate items: none.**
+- **Target NVS evidence (level T, from M1.6; recorded, not repeated in M1.7):** check 1 (save → reboot → read back) **PASSED** on the ESP32 (2026-11-29, `/dev/ttyUSB0`, run 2 of the check project): the stored text read back equals the normalized text (15 ms stored as 20, median 4 as 5). The OQ-025 capacity runs **PASSED twice** in the same run (100 alternating replacements of two distinct 8,192-byte blobs under one key, each committed and read back byte for byte; as found, and with stand-in data), with other data present on the board (`phy` calibration data, `nvs.net80211`, `UART`, `NVM_022`) and the NVS statistics recorded in M1.6 and V-023. A first run failed because of a stack overflow in the check application; it was fixed in the check application and recorded in M1.6.
+- **OQ-025 decision (user, 2026-11-29):** the user accepts the two successful on-device runs as the OQ-025 capacity evidence **for the tested partition contents** (the entries listed in M1.6/V-023 plus the stand-in data), and waives repeating the stress test solely to verify the opt-in switch. Stress testing stays **off by default**. The opt-in variant (`idf.py -DM16_OQ025_STRESS=ON`) was **built** (0 warnings) but **never run on the board**; the runs accepted above were made with the earlier always-on build of the check application. Not covered by any run: later Wi-Fi/MQTT entries, other blob sizes, power loss (M6.2).
+- **Not done / not claimed:** no hardware run in M1.7 itself (the user did not authorize flashing in this session); the state of the board (it was last flashed with the check project) was not checked; startup wiring and live I/O activation (M2.7); power-loss behavior (M6.2).
+- **Evidence:** the host run and mapping above (H) and the M1.6 target evidence (T).
 
 ---
 
@@ -378,7 +396,7 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 Gate (PLAN §9): three or more configured ADC channels operate independently; digital debounce follows scan count; PWM and digital outputs match commands and initial settings; unsupported pins/timer conflicts rejected; flush does not disturb filters; no unbounded allocation in scan loop.
 
 ### M2.1 Resource plan and conflict validation
-- **Status:** Pending
+- **Status:** Implemented (2026-11-29; host-tested and target-built; the hardware part belongs to M2.3)
 - **Depends:** M0.5, M1.5
 - **Decisions:** C-041, C-045, P-026, V-020
 - **Acceptance:**
@@ -387,7 +405,14 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
   - Peripheral capacity limits are derived and recorded: the default decision (P-026 (5)) is LEDC low-speed mode only, the 80 MHz APB clock, at most 8 PWM pins and at most 4 distinct (frequency, resolution) pairs, verified here against `ledc.h` and the docs and corrected if they differ (V-020); the driver's achievability rule is added to the M1.5 validator (e.g. 20 MHz at 3 bits rejected); at most 6 ADC1 pins; the overall pin count is bounded by the 19 eligible GPIOs (C-041).
   - Host tests for the pure part; ADC1-only and input-only rules reused from the board definition.
 - **Verify at:** H (hardware behavior in M2.3)
-- **Evidence:** —
+- **Evidence (2026-11-29):**
+  - **Reviewed:** the installed `soc_caps.h`, `ledc_types.h`, `ledc.h` and the driver source were read (V-024). P-026 (5) is confirmed: low-speed mode only, 80 MHz APB clock, 8 channels and 4 timers per speed mode, 20-bit maximum duty resolution; identical (frequency, resolution) pairs share a timer.
+  - **Interface:** `app_config::check_pwm_pair(frequency_hz, resolution_bits)` (constexpr, 64-bit arithmetic) and `app_config::plan_pwm(const Configuration&)` returning a `PwmPlan` (timer table plus channel to timer assignment in board-table order, for M2.3). `parse()` runs `plan_pwm` after the pin checks, so every rejection is a whole-configuration rejection with a pin-specific error; the board rules for GPIO, input-only, boot-strap and ADC1 are reused unchanged.
+  - **Host-tested:** `host_test/run.sh`: 9 of 9 executables pass; new `test_pwm_resources` has 9 tests (boundaries per resolution against an independent table, a sweep against the 78,126 to 80,156,555 counter-clock window, unachievable pairs, timer sharing, 8 channels on 4 timers accepted, 9th pin and 5th distinct pair rejected in board-table order regardless of JSON key order, a plan built without `parse()`, board rules reused). Other suites unchanged: 3, 26, 11, 13, 10, 10, 16, 11.
+  - **Existing tests changed (not weakened):** two M1.5 tests (`test_pwm_ranges_and_initial_value_limit`, the full-pin-map size test) used pairs that are valid by range but unachievable or over capacity; they now use achievable pairs. The full map is 6 ADC + 8 PWM (4 shared pairs) + 5 inputs, 2474 bytes normalized.
+  - **Target-built:** `idf.py reconfigure` and `idf.py build` exit 0, no compiler warnings; `app_config_sdk_check.cpp` compiles the static_asserts of the constants against `SOC_LEDC_*`, `LEDC_*_MAX` and `SOC_LEDC_SUPPORT_APB_CLOCK`. App size 0x2f540 bytes.
+  - **Not done:** nothing was flashed; no LEDC hardware was configured, so the driver's behavior at the window edges is not hardware-verified (M2.3). The 20 MHz at 3 bits and the too-slow cases follow the documented driver rule, not a measurement.
+
 
 ### M2.2 Digital input and output drivers
 - **Status:** Pending

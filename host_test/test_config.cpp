@@ -366,13 +366,14 @@ static void test_pwm_ranges_and_initial_value_limit(void)
     auto pwm = [](const std::string &f, const std::string &b, const std::string &v) {
         return doc(pin("D25", "{\"function\":\"pwm\",\"name\":\"n\",\"frequency_hz\":" + f + ",\"resolution_bits\":" + b + ",\"initial_value\":" + v + "}"));
     };
-    expect_ok(pwm("1", "1", "0"), "minimums");
-    expect_ok(pwm("40000000", "20", "1048575"), "maximums");
+    // The static ranges are 1..40,000,000 Hz and 1..20 bits; the pairs below are also achievable (M2.1 adds that rule).
+    expect_ok(pwm("39063", "1", "0"), "lowest frequency that is achievable at 1 bit");
+    expect_ok(pwm("40000000", "1", "1"), "maximum frequency at 1 bit");
+    expect_ok(pwm("1", "20", "1048575"), "minimum frequency at the maximum resolution");
     expect_ok(pwm("1000", "10", "1023"), "10 bits: 1023");
-    expect_ok(pwm("1000", "1", "1"), "1 bit: 1");
     expect_error(pwm("1000", "10", "1024"), "initial_value");
-    expect_error(pwm("1000", "1", "2"), "initial_value");
-    expect_error(pwm("1000", "20", "1048576"), "initial_value");
+    expect_error(pwm("40000000", "1", "2"), "initial_value");
+    expect_error(pwm("1", "20", "1048576"), "initial_value");
     expect_error(pwm("1000", "10", "-1"), "initial_value");
     expect_error(pwm("0", "10", "0"), "frequency_hz");
     expect_error(pwm("40000001", "10", "0"), "frequency_hz");
@@ -428,9 +429,15 @@ static void test_size_limit_is_checked_before_parsing_and_allocating(void)
 
 static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
 {
-    // The 19 eligible pins with 32-character names: 6 ADC pins (maximum filter values) and 13 PWM pins (maximum PWM values).
+    // The 19 eligible pins with 32-character names, within the peripheral limits of M2.1: 6 ADC pins (maximum filter values),
+    // 8 PWM pins (the maximum number of channels) sharing 4 timers with maximum-length numbers, and 5 digital inputs.
     const char *adc_pins[] = {"VP", "VN", "D32", "D33", "D34", "D35"};
-    const char *pwm_pins[] = {"D4", "RX2", "TX2", "D18", "D19", "D21", "D22", "D23", "D13", "D14", "D27", "D26", "D25"};
+    const char *pwm_pins[] = {"D4", "RX2", "TX2", "D18", "D19", "D21", "D22", "D23"};
+    const char *din_pins[] = {"D13", "D14", "D27", "D26", "D25"};
+    struct Pair {
+        const char *frequency, *bits, *initial;
+    };
+    const Pair pairs[] = {{"40000000", "1", "1"}, {"20000000", "2", "3"}, {"10000000", "3", "7"}, {"5000000", "4", "15"}};
     std::string pins;
     int index = 10;
     auto name = [&]() { return std::string(30, 'n') + std::to_string(index++); };
@@ -438,9 +445,14 @@ static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
         pins += (pins.empty() ? "" : ",") + pin(label, "{\"function\":\"adc\",\"name\":\"" + name() +
                                                 "\",\"median_length\":255,\"average_length\":65535,\"threshold\":2147483646}");
     }
+    int n = 0;
     for (const char *label : pwm_pins) {
-        pins += "," + pin(label, "{\"function\":\"pwm\",\"name\":\"" + name() +
-                                 "\",\"frequency_hz\":40000000,\"resolution_bits\":20,\"initial_value\":1048575}");
+        const Pair &pr = pairs[n++ / 2];  // two pins per pair: shared timers
+        pins += "," + pin(label, "{\"function\":\"pwm\",\"name\":\"" + name() + "\",\"frequency_hz\":" + pr.frequency +
+                                 ",\"resolution_bits\":" + pr.bits + ",\"initial_value\":" + pr.initial + "}");
+    }
+    for (const char *label : din_pins) {
+        pins += "," + pin(label, "{\"function\":\"digital_input\",\"name\":\"" + name() + "\",\"debounce_scans\":2147483646,\"pull\":\"down\"}");
     }
     const std::string input = doc(pins, "2147483640");
     const ParseResult r = parse(input);
@@ -452,6 +464,10 @@ static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
     TEST_ASSERT_EQUAL_INT(19, used);
     TEST_ASSERT_TRUE(r.normalized.size() <= app_config::kMaxJsonBytes);
     TEST_ASSERT_EQUAL_STRING(r.normalized.c_str(), parse(r.normalized).normalized.c_str());  // idempotent
+    const app_config::PwmPlanResult plan = app_config::plan_pwm(r.config);
+    TEST_ASSERT_TRUE_MESSAGE(plan.ok, plan.error.c_str());
+    TEST_ASSERT_EQUAL_UINT32(8u, plan.plan.channel_count);
+    TEST_ASSERT_EQUAL_UINT32(4u, plan.plan.timer_count);
     std::printf("full 19-pin map: input %zu bytes, normalized %zu bytes (limit %zu)\n", input.size(), r.normalized.size(),
                 app_config::kMaxJsonBytes);
     // All 19 pins really are the eligible ones: any 20th pin is one of the six reserved/console pins and is rejected.
