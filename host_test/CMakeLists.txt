@@ -46,6 +46,10 @@ endfunction()
 add_host_test(test_smoke test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE cjson)
 
+# Board definition (components/board): header-only, platform-independent.
+add_host_test(test_board test_board.cpp)
+target_include_directories(test_board PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/board/include)
+
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
 if(HOST_TEST_DEMO_FAIL)

@@ -2,7 +2,7 @@
 
 Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin development board): digital inputs, digital outputs, PWM outputs and filtered ADC inputs, with MQTT as the remote interface and a minimal local console for commissioning. Local I/O keeps running independently of network connectivity.
 
-Status: **planning complete, no firmware implemented yet.** See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
+Status: **early bring-up.** Only the console skeleton and the static board definition exist; no I/O, network or configuration logic yet. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
 ## Development environment
 
@@ -10,7 +10,7 @@ Status: **planning complete, no firmware implemented yet.** See `PLAN.md` (autho
 |---|---|
 | Host OS | Linux |
 | Framework | **ESP-IDF v6.1.1** (project baseline, see `DECISIONS.md` D-001), native ESP-IDF and FreeRTOS, C++, no Arduino |
-| Target | `esp32` — classic ESP32-WROOM-32 30-pin board (chip verified in M0.6: ESP32-D0WDQ6 rev v1.0, 4 MB flash; module marking and pin labels **pending**, M0.8) |
+| Target | `esp32` — classic ESP32-WROOM-32 30-pin board (chip verified in M0.6: ESP32-D0WDQ6 rev v1.0, 4 MB flash; module marking `WROOM-32` and pin labels confirmed by the user's visual inspection in M0.8) |
 | Target C++ compiler | `xtensa-esp-elf-g++` (crosstool-NG esp-15.2.0_20251204) 15.2.0 |
 | CMake | 3.30.5 (system package) |
 | Ninja | 1.12.1 (from ESP-IDF tools) |
@@ -56,7 +56,7 @@ idf.py build
 
 Result observed: build succeeds with no compiler warnings (the build uses `-Werror`); the minimal application with the console is 0x2f540 bytes (0x22ba0 before the console). Flags in effect: `-std=gnu++26 -fno-exceptions -fno-rtti` (SDK defaults; see `DECISIONS.md` C-029, V-011).
 
-Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`.
+Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run (a from-scratch `set-target` build was not re-run).
 
 Flash (**verified**, task M0.7, 2026-11-28, on the target board; run in an activated shell, board connected; the serial device here was `/dev/ttyUSB0` — yours may differ):
 
@@ -64,13 +64,13 @@ Flash (**verified**, task M0.7, 2026-11-28, on the target board; run in an activ
 idf.py -p /dev/ttyUSB0 flash
 ```
 
-Monitor (**pending manual check** — `idf.py monitor` needs an interactive terminal and was not run by the agent):
+Monitor (**verified**, task M0.7, 2026-11-29, manual verification by the user):
 
 ```
 idf.py -p /dev/ttyUSB0 monitor    # exit with Ctrl+]
 ```
 
-Expected, from the capture made with a serial script (M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
+Observed (user manual check, M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. Line editing and command history work. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
 
 Console: standard ESP-IDF `esp_console` REPL on UART0 (115200 baud); only the SDK `help` command is registered so far (`DECISIONS.md` P-024).
 
@@ -78,7 +78,7 @@ Do **not** run `erase-flash` unless you intend to wipe stored configuration and 
 
 ## Tests
 
-Host tests of pure logic (**verified**, task M0.4, 2026-11-28; still passing after M0.7): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
+Host tests of pure logic (**verified**, task M0.4, 2026-11-28; board-definition tests added and run in M0.5, 2026-11-29: 2 test executables, all passing): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
 
 ```
 host_test/run.sh                          # configure, build, run all host tests; non-zero exit on failure
@@ -87,7 +87,44 @@ host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing t
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
-Target (hardware) tests: **pending** (per task acceptance criteria in `TASKS.md`).
+Target (hardware) tests: **pending** (per task acceptance criteria in `TASKS.md`). The board table is additionally checked at compile time against the installed SoC headers by `components/board/board_sdk_check.cpp` as part of `idf.py build` (target-built evidence, not a hardware test).
+
+## Board definition (M0.5 host-tested; labels physically confirmed in M0.8)
+
+`components/board/include/board.hpp` is a header-only, platform-independent C++20 table of the 25 GPIO header pins plus the four non-configurable positions, with simple queries: `board::lookup(label)`, `board::check_function(pin, function)`, `board::check_pull(pin, pull)`, `board::check_table(...)` (design and choices: `DECISIONS.md` P-025; SDK facts: V-017). GPIO and ADC1 channel numbers are the native ESP-IDF values. It does not initialize or drive any pin. The labels are the mapping of `PLAN.md` §2.1, which the user confirmed against the physical board on 2026-11-29 (M0.8; user-reported visual inspection, no differences). Boot-strap flags follow PLAN and the ESP32 datasheet; they are not checkable against the SDK, and the electrical behavior of the pins has not been tested.
+
+Mapping as implemented and confirmed on the board (USB connector at top, both columns read top to bottom). "Strap" = boot-strapping pin (allowed, startup constraints apply); "ADC2" = rejected for ADC in v1; "input-only" = no output/PWM and no internal pull.
+
+| # | Left label | Left GPIO / properties | Right label | Right GPIO / properties |
+|---:|---|---|---|---|
+| 1 | `3V3` | power, not configurable | `VIN` | power, not configurable |
+| 2 | `GND` | ground, not configurable | `GND` | ground, not configurable |
+| 3 | `D15` | GPIO15, strap, ADC2 | `D13` | GPIO13, ADC2 |
+| 4 | `D2` | GPIO2, strap, ADC2 | `D12` | GPIO12, strap, ADC2 |
+| 5 | `D4` | GPIO4, ADC2 | `D14` | GPIO14, ADC2 |
+| 6 | `RX2` | GPIO16 | `D27` | GPIO27, ADC2 |
+| 7 | `TX2` | GPIO17 | `D26` | GPIO26, ADC2 |
+| 8 | `D5` | GPIO5, strap | `D25` | GPIO25, ADC2 |
+| 9 | `D18` | GPIO18 | `D33` | GPIO33, ADC1 ch5 |
+| 10 | `D19` | GPIO19 | `D32` | GPIO32, ADC1 ch4 |
+| 11 | `D21` | GPIO21 | `D35` | GPIO35, ADC1 ch7, input-only |
+| 12 | `RX0` | GPIO3, UART0 console, reserved | `D34` | GPIO34, ADC1 ch6, input-only |
+| 13 | `TX0` | GPIO1, UART0 console, reserved | `VN` | GPIO39, ADC1 ch3, input-only |
+| 14 | `D22` | GPIO22 | `VP` | GPIO36, ADC1 ch0, input-only |
+| 15 | `D23` | GPIO23 | `EN` | reset, not configurable |
+
+GPIO0 is a strapping pin but is not on these headers. Labels are matched exactly (case-sensitive) and without the "(16)"-style hints shown in `PLAN.md`.
+
+### Physical pin-label verification (M0.8) — verified by the user, 2026-11-29
+
+Procedure (visual inspection only: no probing, no jumpers, no firmware needed, nothing is driven):
+
+1. Hold the board with the USB connector at the top, components facing you. Read the marking on the module's metal shield and note it.
+2. Count the header pins: expected 15 per side, 30 in total.
+3. Compare the printed text at each position, both columns top to bottom, with the table above, noting exactly what is printed wherever it differs (for example `VP`/`VN` vs `SVP`/`SVN`, `D<n>` vs `IO<n>`, extra numbers in parentheses).
+4. Check the six ADC1 pins (`VP`, `VN`, `D32`, `D33`, `D34`, `D35`), `EN`, `3V3`, `VIN`, both `GND`, and any extra header pins.
+
+Result (reported by the user; not observed by the agent): module marking `WROOM-32` (suffix not stated); 15 pins per side; labels `VN`/`VP` and the `D<n>` style; every position, `RX2`/`TX2`/`RX0`/`TX0`, `EN`/`3V3`/`VIN`/`GND` and the ADC1 pins match the table. No discrepancy with `PLAN.md` §2.1. `DECISIONS.md` OQ-021 (GPIO16/17) is resolved by this; OQ-020 (GPIO4 and the strapping list) remains open.
 
 ## Configuration, protocol and commissioning
 
@@ -97,8 +134,10 @@ Specified in `PLAN.md` §3–§6 (MQTT topics, JSON configuration, commissioning
 
 - 3.3 V logic only; do not assume the ADC measures the full 3.3 V range.
 - GPIO34/35/36/39 are input-only without internal pulls; boot-strapping pins (GPIO0, 2, 5, 12, 15) have startup constraints; UART0 (GPIO1/3) is reserved for the console; ADC2 is not used.
-- Board hardware observed by task M0.6 (2026-11-28, **verified on the target**): ESP32-D0WDQ6 rev v1.0, 4 MB flash (3.3 V), CP2102 USB-UART bridge. Module marking and pin labels are not yet checked.
-- The board pin-label mapping in `PLAN.md` §2.1 is a candidate and has not been checked against hardware (task M0.8).
+- Board hardware observed by task M0.6 (2026-11-28, **verified on the target**): ESP32-D0WDQ6 rev v1.0, 4 MB flash (3.3 V), CP2102 USB-UART bridge. Module marking `WROOM-32` and the pin labels were confirmed by the user's visual inspection (task M0.8, 2026-11-29).
+- The board pin-label mapping in `PLAN.md` §2.1 matches the physical board (task M0.8; see "Board definition").
+- GPIO12 (`D12`) is sampled at reset to select the flash supply voltage (low = 3.3 V, high = 1.8 V per the SDK docs); the flash on this board is 3.3 V, so do not hold `D12` high at reset. GPIO2, 5, 12 and 15 are strapping pins; the other startup constraints are in the ESP32 datasheet, "Boot Configurations".
+- GPIO16/17 (`RX2`/`TX2`) are free on WROOM-32 modules (the installed board is a WROOM-32) but wired to PSRAM on WROVER modules (`DECISIONS.md` OQ-021, resolved).
 
 ## Repository conventions
 

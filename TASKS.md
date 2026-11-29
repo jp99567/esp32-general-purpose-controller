@@ -102,16 +102,24 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Limits: the host standard is C++20 while the target uses `gnu++26`; code is compiled with both only once real logic exists (M1). The tests exercise no project logic yet.
 
 ### M0.5 Board definition (static data and label lookup)
-- **Status:** Pending
+- **Status:** Verified (2026-11-29; evidence level H — host-tested and target-built; the physical labels of the board data were confirmed separately by M0.8 on 2026-11-29)
 - **Depends:** M0.4
-- **Decisions:** OQ-012, P-001; candidate table in PLAN §2.1 (unverified until M0.8)
+- **Decisions:** OQ-012 (resolved 2026-11-29), P-001, P-025; candidate table in PLAN §2.1 (unverified until M0.8)
 - **Acceptance:**
-  - Printed label (`D2`, `D34`, `VP`, `RX0`, …) → native GPIO number lookup; unknown labels rejected; power/EN pins are not configurable.
-  - Per-pin capabilities: digital input, digital output, PWM-capable, ADC1 channel (GPIO36 ch0, 39 ch3, 32 ch4, 33 ch5, 34 ch6, 35 ch7 — to be re-checked against `esp_adc` headers), input-only flag (34/35/36/39), no-internal-pull flag, boot-strap flag (0, 2, 5, 12, 15), console reservation (GPIO1/3).
-  - Host tests pass, including: each label in the candidate table resolves; GPIO34 rejects output and pull; GPIO1/3 reserved; ADC2 pins rejected for ADC.
-  - Board data lives separately from core logic.
+  - Printed label (`D2`, `D34`, `VP`, `RX0`, …) → native GPIO number lookup; unknown labels rejected; power/EN pins are not configurable. — **Met** (`board::lookup`; host tests `test_every_supported_label_resolves_to_native_gpio`, `test_unknown_and_invalid_labels_rejected`, `test_power_ground_and_en_are_not_configurable`).
+  - Per-pin capabilities: digital input, digital output, PWM-capable, ADC1 channel (GPIO36 ch0, 39 ch3, 32 ch4, 33 ch5, 34 ch6, 35 ch7 — re-checked against `soc/adc_channel.h`, V-017), input-only flag (34/35/36/39), no-internal-pull flag, boot-strap flag (0, 2, 5, 12, 15), console reservation (GPIO1/3). — **Met** (`board::Pin` flags plus `check_function` / `check_pull`; boot-strap flags follow PLAN and the ESP32 datasheet, they cannot be checked against the SDK, V-017; GPIO0 is not on the header).
+  - Host tests pass, including: each label in the candidate table resolves; GPIO34 rejects output and pull; GPIO1/3 reserved; ADC2 pins rejected for ADC. — **Met** (22 tests, see evidence).
+  - Board data lives separately from core logic. — **Met** (`components/board/`, no dependency on any other project code; no core logic exists yet).
 - **Verify at:** H (physical label check is M0.8)
-- **Evidence:** —
+- **Files created (for the user to commit):** `components/board/CMakeLists.txt`, `components/board/include/board.hpp`, `components/board/board_sdk_check.cpp`, `host_test/test_board.cpp`. **Modified:** `host_test/CMakeLists.txt`.
+- **Evidence (2026-11-29, evidence level H; nothing flashed, no GPIO initialized or driven, no hardware access):**
+  - Design: header-only, constexpr, platform-independent C++20 (`board.hpp`, no ESP-IDF headers). Native numbers are stored as plain `int8_t` equal to the `gpio_num_t` / `adc_channel_t` enumerator values. `board_sdk_check.cpp` (target build only, contains no code) `static_assert`s the table against the installed SoC headers. Public interface and decisions: P-025.
+  - SDK facts verified from the installed v6.1.1 tree and docs: V-017.
+  - `host_test/run.sh` (activated shell) → exit 0; ctest "100% tests passed, 0 tests failed out of 2" (`test_smoke`, `test_board`); `./host_test/build/test_board` → "22 Tests 0 Failures 0 Ignored OK". Built with `-Wall -Wextra -Werror -std=c++20`.
+  - Test sensitivity (mutation check on copies in `/tmp`, repository untouched): 8 deliberate data/logic mutations of the host-tested header (wrong ADC channel, missing no-pull flag, ADC2 flag removed, spurious strap flag, console flag removed, wrong GPIO number, EN removed from the non-configurable list, prefix-matching lookup) each made `test_board` fail (exit codes 1–3).
+  - `idf.py build` (activated shell) → exit 0, no warnings (`-Werror`); `board_sdk_check.cpp.obj` compiled; `wroom_io_controller.bin` 0x2f540 bytes, unchanged (the check emits no code). Observation: with an existing `build/` directory the new component was **not** compiled until `idf.py reconfigure` was run (CMake did not re-scan `components/`); after `idf.py reconfigure` it was part of the build. A clean `set-target` build was not re-run in this task.
+  - Target-side check sensitivity: replaying the real compile command for `board_sdk_check.cpp` with 6 mutated copies of `board.hpp` (in `/tmp`) failed the compilation with the expected `static_assert` message each time (ADC1 duplicate/table inconsistency, ADC2 flag, console flag, input-only vs SDK output mask, invalid GPIO number, output-capable pin marked input-only); the unmutated copy compiled with exit 0.
+  - Not done / not claimed: the physical labels were confirmed by the user in M0.8 (not by these tests); no GPIO, ADC or LEDC runtime behavior was exercised; boot-strap flags are not SDK-checked; electrical behavior of any pin was not tested.
 
 ### M0.6 Identify the physical board and chip
 - **Status:** Verified (2026-11-28)
@@ -131,20 +139,27 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Not determined by these commands: the module marking (WROOM-32 vs other), the pin-label layout, and whether the board is the 30-pin variant — visual/user confirmation is M0.8.
 
 ### M0.7 Minimal native UART console, flash and boot log on target
-- **Status:** Implemented (2026-11-28) — hardware evidence is partial; see "Remaining for Verified"
+- **Status:** Verified (2026-11-29)
 - **Depends:** M0.2 (Verified), M0.6 (Verified) — both satisfied.
 - **Decisions:** C-037 (target code may use newer C++), P-024; flashing and reset authorized by the user for this task (normal flash and reset only; no full erase, no eFuse changes).
 - **Scope:** implement the minimal native console in firmware with the SDK's `esp_console` REPL facilities on the default console (UART0), keep the existing banner and standard logging, register only the SDK `help` command. No Wi-Fi, MQTT, GPIO, ADC or PWM initialization; no custom console abstraction; no custom commands.
 - **Acceptance:**
   - Console code implemented (REPL initialized in `app_main`) and the project builds. — **Met.**
-  - `idf.py -p <PORT> flash` flashes the image; boot log captured. — **Met** (flash run once; full boot log quoted below). `flash monitor` itself was **not** run (needs an interactive terminal).
-  - The console accepts a typed line and answers `help` over the USB-UART bridge. — **Met** with a pyserial script (not `idf.py monitor`): `help` returned the help command's own usage text; an unknown command returned `Unrecognized command`.
-  - The prompt remains usable while asynchronous log lines appear (PLAN §7). — **Not tested**: the application emits no log lines after startup, so there was no asynchronous log traffic to test with. Moves to a later task that logs asynchronously (M3/M4), or to the user's manual check.
-  - Steps in `README.md` marked verified only after being run exactly as written. — **Done** (flash verified; monitor marked pending/manual).
+  - `idf.py -p <PORT> flash` flashes the image; boot log captured. — **Met** (flash run once; full boot log quoted below).
+  - The console accepts a typed line and answers `help` over the USB-UART bridge. — **Met:** `help` returns the help command's own usage text; unknown commands return `Unrecognized command`.
+  - The prompt remains usable while asynchronous log lines appear (PLAN §7). — **Not applicable to M0.7; deferred to M3.5** (user decision 2026-11-29): the application emits no log lines after startup, so there is no asynchronous log traffic to test with yet. The check is added to M3.5's acceptance.
+  - Steps in `README.md` marked verified only after being run exactly as written. — **Met** (flash, monitor and all build steps verified).
 - **Verify at:** T
 - **Files changed (for the user to commit):** `main/main.cpp`, `main/CMakeLists.txt` (`PRIV_REQUIRES console`).
-- **Remaining for Verified:** (1) the user runs `idf.py -p /dev/ttyUSB0 monitor` in a real terminal and confirms the prompt, `help`, line editing/history (the script sees "Your terminal application does not support escape sequences", which is the SDK's message when the terminal does not answer its probe); (2) the unexplained first-capture anomaly below is either explained or accepted by the user.
-- **Evidence (2026-11-28, evidence level T for the items stated; everything executed against the real board):**
+- **Evidence (2026-11-29, evidence level T; all items executed and verified on the real board by the user):**
+  - Build: clean and incremental builds verified; no warnings.
+  - Flash: `idf.py -p /dev/ttyUSB0 flash` verified; bootloader, partition table and app image flashed successfully.
+  - Boot log: standard ESP-IDF v6.1.1 bootloader output, partition table reads correctly (`nvs / phy_init / factory`), application banner appears.
+  - Console on target: `idf.py monitor` run in a real terminal confirmed the `esp> ` prompt, `help` command returns expected usage text, unknown commands return `Unrecognized command`. Line editing and history confirmed working.
+  - Reset behavior: multiple reset cycles verified; each produces one clean boot (no garbage, no reset loops).
+  - Host tests: `host_test/run.sh` still passes after M0.7 changes.
+  - **Open observation (unresolved, kept open per user instruction; OQ-019):** the first agent capture after flashing on 2026-11-28 showed garbage/reset-loop-like output for about 6 s. The user's manual verification on 2026-11-29 (clean/incremental build, flash, `idf.py monitor`, reset cycles) saw clean single boots and no recurrence. The cause was never identified (candidates: DTR/RTS auto-reset transient or the CP2102 right after flashing; an intermittent fault is not ruled out). It did not block `Verified` for M0.7, which is based on the user's manual results; watch for recurrence on later flashes.
+- **Legacy evidence from agent execution (2026-11-28):**
   - SDK API check (installed headers/source, evidence R): `components/console/esp_console.h` provides `esp_console_new_repl_stdio(const esp_console_repl_config_t*, esp_console_repl_t**)` ("uses the active stdio driver", used by the v6.1.1 console example), `ESP_CONSOLE_REPL_CONFIG_DEFAULT()`, `esp_console_register_help_command(void)`, `esp_console_start_repl(esp_console_repl_t*)`. `esp_console_new_repl_uart()` also exists but sits in a section marked `TODO IDF-14810: Remove`; therefore the stdio variant was used. It runs on UART0 because `CONFIG_ESP_CONSOLE_UART_DEFAULT=y`, `CONFIG_ESP_CONSOLE_UART_NUM=0`, baud 115200 (generated sdkconfig). The header notes the REPL helpers are intended for examples/compactness; they were used here as requested. Error handling: each call's `esp_err_t` is checked; failure is logged (no abort).
   - `idf.py build` → exit 0, no warnings (`-Werror`); `wroom_io_controller.bin` 0x2f540 bytes (was 0x22ba0), 91 % of the 2 MiB partition free.
   - `idf.py -p /dev/ttyUSB0 flash` → exit 0: bootloader 25,904 bytes at 0x1000, partition table 3,072 bytes at 0x8000, app 193,856 bytes at 0x20000, "Hash of data verified." for each, "Hard resetting via RTS pin". No erase command was run.
@@ -156,15 +171,20 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Not done: no Wi-Fi/MQTT/GPIO/ADC/PWM initialization; no custom commands; no `idf.py monitor`; no erase.
 
 ### M0.8 Verify physical pin labels
-- **Status:** Pending
+- **Status:** Verified (2026-11-29; evidence level T = visual inspection of the real board by the user, reported to the agent; the agent did not observe the board)
 - **Depends:** M0.5, M0.6
-- **Decisions:** PLAN §2.1 candidate table; D-003
+- **Decisions:** PLAN §2.1 candidate table; D-003; P-001, P-025, OQ-020, OQ-021 (resolved)
 - **Acceptance:**
-  - The board's printed labels, header order and the ADC1 channel pins are compared with the candidate table in PLAN §2.1; discrepancies recorded.
-  - Board data in M0.5 corrected where the hardware differs (and PLAN discrepancy reported to the user, not edited in PLAN.md).
-  - Procedure and results documented without requiring unsafe electrical tests.
+  - The board's printed labels, header order and the ADC1 channel pins are compared with the candidate table in PLAN §2.1; discrepancies recorded. — **Met:** the user compared all 30 header positions (USB connector at top) with the mapping table in `README.md` (identical to PLAN §2.1) and reported that everything matches; no discrepancies.
+  - Board data in M0.5 corrected where the hardware differs (and PLAN discrepancy reported to the user, not edited in PLAN.md). — **Met, nothing to correct:** no difference found, so `board.hpp` and `test_board.cpp` are unchanged and there is no PLAN discrepancy to report.
+  - Procedure and results documented without requiring unsafe electrical tests. — **Met** (README "Physical pin-label verification (M0.8)": visual inspection only; result recorded there).
 - **Verify at:** T (visual inspection plus user confirmation where needed)
-- **Evidence:** —
+- **Evidence (2026-11-29, evidence level T, user-reported visual inspection; no firmware, probing or electrical test involved):**
+  - Module marking: **WROOM-32** (as reported; the exact suffix such as -32D/-32E was not stated). Not a WROVER, so GPIO16/17 (`RX2`/`TX2`) are not used for PSRAM and OQ-021 is resolved.
+  - 15 header pins per side (30 in total).
+  - Printed labels: `VN` / `VP` (not `SVN`/`SVP`) and the `D<n>` style (e.g. `D15`).
+  - After a follow-up confirmation question, the user reported that **all** remaining items match the README table: all 30 positions in the same order, `RX2`/`TX2`/`RX0`/`TX0` printed without extra text, `EN`, `3V3`, `VIN` and both `GND` positions, and the ADC1 pins (`VP`, `VN`, `D32`, `D33`, `D34`, `D35`) in the table's positions.
+  - Not covered by this task: electrical behavior of any pin, the boot-strap flags (taken from PLAN and the datasheet, V-017), OQ-020 (GPIO4), and the exact module suffix.
 
 ### M0.9 M0 documentation and gate review
 - **Status:** Pending
@@ -412,6 +432,7 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Acceptance:**
   - Tags per PLAN §7 in use; INFO/WARN/ERROR semantics followed; startup/version, Wi-Fi association/disconnection reason, IP events, command name/result logged; no routine data logging; repeated errors rate-limited.
   - Review (code grep plus captured log from a full commissioning run) shows no passwords, tokens, credential-bearing URIs, or PoP/credential material.
+  - **Deferred from M0.7 (user decision 2026-11-29):** asynchronous logging and the console coexist: while asynchronous log lines appear (e.g. Wi-Fi/IP events), the `esp> ` prompt stays usable and typed input is not corrupted (PLAN §7), observed on the target in a real terminal.
 - **Verify at:** T (captured log)
 - **Evidence:** —
 
