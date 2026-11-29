@@ -64,6 +64,19 @@ target_include_directories(test_filter_params PRIVATE ${BLOCK_FILTER_DIR}/includ
 add_host_test(test_publication test_publication.cpp ${BLOCK_FILTER_DIR}/publication.cpp ${BLOCK_FILTER_DIR}/block_filter.cpp)
 target_include_directories(test_publication PRIVATE ${BLOCK_FILTER_DIR}/include)
 
+# Digital input debounce (M1.4): the component's own debounce.cpp. -O2 keeps the 2.1e9-scan boundary test fast.
+set(DEBOUNCE_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/debounce)
+add_host_test(test_debounce test_debounce.cpp ${DEBOUNCE_DIR}/debounce.cpp)
+target_include_directories(test_debounce PRIVATE ${DEBOUNCE_DIR}/include)
+target_compile_options(test_debounce PRIVATE -O2)
+
+# Configuration schema (M1.5): app_config.cpp with the real cJSON, the board table and the filter/debounce validators.
+set(APP_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/app_config)
+add_host_test(test_config test_config.cpp ${APP_CONFIG_DIR}/app_config.cpp)
+target_include_directories(test_config PRIVATE ${APP_CONFIG_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
+                           ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+target_link_libraries(test_config PRIVATE cjson)
+
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
 if(HOST_TEST_DEMO_FAIL)
