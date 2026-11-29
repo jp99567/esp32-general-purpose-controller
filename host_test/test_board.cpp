@@ -22,7 +22,7 @@ namespace {
 // Expected data, written independently of board.hpp: labels and header order from PLAN §2.1,
 // GPIO numbers from the printed "(n)" hints and common ESP32 naming, ADC channels from
 // soc/adc_channel.h, flags from docs gpio/esp32.inc, the ESP32 datasheet v5.3 (strapping pins)
-// and soc/uart_pins.h. Physical printing on the board is NOT verified by these tests (M0.8).
+// and soc/uart_pins.h. These tests do not read the board; the printed labels were confirmed by the user in M0.8.
 struct Expect {
     const char *label;
     int gpio;
@@ -191,14 +191,15 @@ static void test_adc1_channel_mapping(void)
 
 static void test_adc2_pins_rejected_for_adc(void)
 {
-    for (const char *label : {"D4", "D2", "D15", "D13", "D12", "D14", "D27", "D26", "D25"}) {
+    // D2, D12 and D15 are also ADC2 pins but are boot-strap reserved first (see the boot-strap tests).
+    for (const char *label : {"D4", "D13", "D14", "D27", "D26", "D25"}) {
         expect_status(Status::Adc2Unsupported, board::check_function(pin_of(label), Function::Adc), label);
     }
 }
 
 static void test_pins_without_any_adc_rejected_for_adc(void)
 {
-    for (const char *label : {"RX2", "TX2", "D5", "D18", "D19", "D21", "D22", "D23"}) {
+    for (const char *label : {"RX2", "TX2", "D18", "D19", "D21", "D22", "D23"}) {
         expect_status(Status::NoAdc1, board::check_function(pin_of(label), Function::Adc), label);
     }
 }
@@ -216,7 +217,7 @@ static void test_input_only_pins_reject_output_and_pwm(void)
 static void test_output_capable_pins_accept_all_digital_functions(void)
 {
     for (const Expect &e : kExpected) {
-        if (e.input_only || e.console) {
+        if (e.input_only || e.console || e.strap) {
             continue;
         }
         const Pin &pin = pin_of(e.label);
@@ -275,9 +276,9 @@ static void test_uart2_pins_are_ordinary_gpio(void)
     expect_status(Status::Ok, board::check_function(pin_of("TX2"), Function::Pwm), "TX2");
 }
 
-static void test_boot_strap_pins_identified_but_still_configurable(void)
+static void test_boot_strap_flags_are_exactly_d2_d5_d12_d15(void)
 {
-    // GPIO0 is a strapping pin but is not on the listed headers; GPIO4 is not a strapping pin.
+    // GPIO0 is a strapping pin but is not on the listed headers; GPIO4 is not a strapping pin (C-042).
     bool strap[40] = {};
     for (const Pin &pin : board::kPins) {
         strap[pin.gpio] = pin.boot_strap;
@@ -286,9 +287,83 @@ static void test_boot_strap_pins_identified_but_still_configurable(void)
         const bool expected = (gpio == 2 || gpio == 5 || gpio == 12 || gpio == 15);
         TEST_ASSERT_EQUAL_INT_MESSAGE(expected, strap[gpio], "boot-strap flag");
     }
+}
+
+static void test_boot_strap_pins_are_reserved_for_every_function(void)
+{
+    // Exact label lookup still finds the pin, so the validator can name it in its error (C-042).
+    const int expected_gpio[] = {2, 5, 12, 15};
+    int i = 0;
     for (const char *label : {"D2", "D5", "D12", "D15"}) {
-        expect_status(Status::Ok, board::check_function(pin_of(label), Function::DigitalInput), label);
-        expect_status(Status::Ok, board::check_function(pin_of(label), Function::DigitalOutput), label);
+        const board::Lookup found = board::lookup(label);
+        expect_status(Status::Ok, found.status, label);
+        TEST_ASSERT_NOT_NULL_MESSAGE(found.pin, label);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(expected_gpio[i++], found.pin->gpio, label);
+        // Reserved takes precedence over every other reason, including ADC2 and "no ADC".
+        for (const Function f : {Function::DigitalInput, Function::DigitalOutput, Function::Pwm, Function::Adc}) {
+            expect_status(Status::BootStrapReserved, board::check_function(*found.pin, f), label);
+        }
+    }
+}
+
+static void test_boot_strap_rejection_is_distinct_from_the_other_rejections(void)
+{
+    const Status reserved = Status::BootStrapReserved;
+    for (const Status other : {Status::Ok, Status::UnknownLabel, Status::NotConfigurable, Status::ConsoleReserved,
+                               Status::InputOnly, Status::NoAdc1, Status::Adc2Unsupported, Status::NoInternalPull}) {
+        TEST_ASSERT_NOT_EQUAL(static_cast<int>(other), static_cast<int>(reserved));
+    }
+    // The console reservation is reported as such, not as a boot-strap pin.
+    expect_status(Status::ConsoleReserved, board::check_function(pin_of("RX0"), Function::DigitalInput), "RX0");
+    expect_status(Status::ConsoleReserved, board::check_function(pin_of("TX0"), Function::Pwm), "TX0");
+}
+
+static void test_d4_is_allowed_for_digital_and_pwm_but_not_adc(void)
+{
+    const Pin &d4 = pin_of("D4");
+    TEST_ASSERT_EQUAL_INT(4, d4.gpio);
+    TEST_ASSERT_FALSE(d4.boot_strap);
+    TEST_ASSERT_FALSE(d4.console);
+    expect_status(Status::Ok, board::check_function(d4, Function::DigitalInput), "D4 input");
+    expect_status(Status::Ok, board::check_function(d4, Function::DigitalOutput), "D4 output");
+    expect_status(Status::Ok, board::check_function(d4, Function::Pwm), "D4 pwm");
+    expect_status(Status::Adc2Unsupported, board::check_function(d4, Function::Adc), "D4 adc");
+    for (const Pull pull : {Pull::None, Pull::Up, Pull::Down}) {
+        expect_status(Status::Ok, board::check_pull(d4, pull), "D4 pull");
+    }
+}
+
+static void test_exactly_19_header_pins_accept_at_least_one_function(void)
+{
+    // 25 GPIO header pins - 2 console (RX0, TX0) - 4 boot-strap (D2, D5, D12, D15) = 19 (C-041).
+    const char *eligible[] = {"D4",  "RX2", "TX2", "D18", "D19", "D21", "D22", "D23", "D13", "D14",
+                              "D27", "D26", "D25", "D33", "D32", "D35", "D34", "VN",  "VP"};
+    const char *excluded[] = {"RX0", "TX0", "D2", "D5", "D12", "D15"};
+    TEST_ASSERT_EQUAL_UINT32(19u, sizeof(eligible) / sizeof(eligible[0]));
+
+    int count = 0;
+    for (const Pin &pin : board::kPins) {
+        bool any = false;
+        for (const Function f : {Function::DigitalInput, Function::DigitalOutput, Function::Pwm, Function::Adc}) {
+            any = any || board::check_function(pin, f) == Status::Ok;
+        }
+        count += any;
+    }
+    TEST_ASSERT_EQUAL_INT(19, count);
+
+    for (const char *label : eligible) {
+        const Pin &pin = pin_of(label);
+        bool any = false;
+        for (const Function f : {Function::DigitalInput, Function::DigitalOutput, Function::Pwm, Function::Adc}) {
+            any = any || board::check_function(pin, f) == Status::Ok;
+        }
+        TEST_ASSERT_TRUE_MESSAGE(any, label);
+    }
+    for (const char *label : excluded) {
+        const Pin &pin = pin_of(label);
+        for (const Function f : {Function::DigitalInput, Function::DigitalOutput, Function::Pwm, Function::Adc}) {
+            TEST_ASSERT_TRUE_MESSAGE(board::check_function(pin, f) != Status::Ok, label);
+        }
     }
 }
 
@@ -395,7 +470,11 @@ int main(void)
     RUN_TEST(test_other_pins_accept_every_pull);
     RUN_TEST(test_uart0_pins_are_reserved_for_every_function);
     RUN_TEST(test_uart2_pins_are_ordinary_gpio);
-    RUN_TEST(test_boot_strap_pins_identified_but_still_configurable);
+    RUN_TEST(test_boot_strap_flags_are_exactly_d2_d5_d12_d15);
+    RUN_TEST(test_boot_strap_pins_are_reserved_for_every_function);
+    RUN_TEST(test_boot_strap_rejection_is_distinct_from_the_other_rejections);
+    RUN_TEST(test_d4_is_allowed_for_digital_and_pwm_but_not_adc);
+    RUN_TEST(test_exactly_19_header_pins_accept_at_least_one_function);
     RUN_TEST(test_gpio0_is_not_exposed);
     RUN_TEST(test_board_table_is_consistent);
     RUN_TEST(test_table_check_detects_duplicate_and_inconsistent_entries);

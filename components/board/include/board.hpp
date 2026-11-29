@@ -4,7 +4,7 @@
 // Platform-independent C++20, no ESP-IDF headers, no hardware access. `gpio` and `adc1_channel`
 // hold the native ESP-IDF numbers (gpio_num_t / adc_channel_t enumerator values); the target
 // build checks the table against the SoC headers in board_sdk_check.cpp.
-// Printed labels are UNVERIFIED against the physical board until M0.8 is confirmed by the user.
+// Printed labels were confirmed against the physical board in M0.8 (user-reported visual inspection).
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +21,7 @@ enum class Status : uint8_t {
     UnknownLabel,
     NotConfigurable,  // power, ground or EN header position
     ConsoleReserved,  // UART0 console pin
+    BootStrapReserved,  // boot-strapping pin (D2, D5, D12, D15): reserved for every function (DECISIONS.md C-042)
     InputOnly,        // cannot be an output or PWM
     NoAdc1,           // no ADC1 channel (and not an ADC2 pin)
     Adc2Unsupported,  // ADC2 pin: rejected in v1 (PLAN §2.1)
@@ -98,6 +99,9 @@ constexpr Status check_function(const Pin& pin, Function function)
 {
     if (pin.console) {
         return Status::ConsoleReserved;
+    }
+    if (pin.boot_strap) {
+        return Status::BootStrapReserved;
     }
     switch (function) {
     case Function::DigitalInput:

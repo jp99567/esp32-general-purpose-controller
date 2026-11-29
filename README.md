@@ -91,20 +91,20 @@ Target (hardware) tests: **pending** (per task acceptance criteria in `TASKS.md`
 
 ## Board definition (M0.5 host-tested; labels physically confirmed in M0.8)
 
-`components/board/include/board.hpp` is a header-only, platform-independent C++20 table of the 25 GPIO header pins plus the four non-configurable positions, with simple queries: `board::lookup(label)`, `board::check_function(pin, function)`, `board::check_pull(pin, pull)`, `board::check_table(...)` (design and choices: `DECISIONS.md` C-047, formerly P-025; SDK facts: V-017). GPIO and ADC1 channel numbers are the native ESP-IDF values. It does not initialize or drive any pin. The labels are the mapping of `PLAN.md` §2.1, which the user confirmed against the physical board on 2026-11-29 (M0.8; user-reported visual inspection, no differences). Boot-strap flags follow PLAN and the ESP32 datasheet; they are not checkable against the SDK, and the electrical behavior of the pins has not been tested.
+`components/board/include/board.hpp` is a header-only, platform-independent C++20 table of the 25 GPIO header pins plus the four non-configurable positions, with simple queries: `board::lookup(label)`, `board::check_function(pin, function)` (returns a `Status`; the boot-strap pins `D2`, `D5`, `D12`, `D15` give `BootStrapReserved` for every function, UART0 gives `ConsoleReserved`), `board::check_pull(pin, pull)`, `board::check_table(...)` (design and choices: `DECISIONS.md` C-047, formerly P-025, and C-042; SDK facts: V-017). GPIO and ADC1 channel numbers are the native ESP-IDF values. It does not initialize or drive any pin. The labels are the mapping of `PLAN.md` §2.1, which the user confirmed against the physical board on 2026-11-29 (M0.8; user-reported visual inspection, no differences). The boot-strap flags follow PLAN and the ESP32 datasheet; they are not checkable against the SDK, and the electrical behavior of the pins has not been tested.
 
-Mapping as implemented and confirmed on the board (USB connector at top, both columns read top to bottom). "Strap" = boot-strapping pin (allowed, startup constraints apply); "ADC2" = rejected for ADC in v1; "input-only" = no output/PWM and no internal pull.
+Mapping as implemented and confirmed on the board (USB connector at top, both columns read top to bottom). "Reserved (boot-strap)" = boot-strapping pin, rejected for every function (`DECISIONS.md` C-042); "ADC2" = rejected for ADC in v1; "input-only" = no output/PWM and no internal pull.
 
 | # | Left label | Left GPIO / properties | Right label | Right GPIO / properties |
 |---:|---|---|---|---|
 | 1 | `3V3` | power, not configurable | `VIN` | power, not configurable |
 | 2 | `GND` | ground, not configurable | `GND` | ground, not configurable |
-| 3 | `D15` | GPIO15, strap, ADC2 | `D13` | GPIO13, ADC2 |
-| 4 | `D2` | GPIO2, strap, ADC2 | `D12` | GPIO12, strap, ADC2 |
-| 5 | `D4` | GPIO4, ADC2 | `D14` | GPIO14, ADC2 |
+| 3 | `D15` | GPIO15, reserved (boot-strap), ADC2 | `D13` | GPIO13, ADC2 |
+| 4 | `D2` | GPIO2, reserved (boot-strap), ADC2 | `D12` | GPIO12, reserved (boot-strap), ADC2 |
+| 5 | `D4` | GPIO4 (digital in/out and PWM allowed), ADC2 | `D14` | GPIO14, ADC2 |
 | 6 | `RX2` | GPIO16 | `D27` | GPIO27, ADC2 |
 | 7 | `TX2` | GPIO17 | `D26` | GPIO26, ADC2 |
-| 8 | `D5` | GPIO5, strap | `D25` | GPIO25, ADC2 |
+| 8 | `D5` | GPIO5, reserved (boot-strap) | `D25` | GPIO25, ADC2 |
 | 9 | `D18` | GPIO18 | `D33` | GPIO33, ADC1 ch5 |
 | 10 | `D19` | GPIO19 | `D32` | GPIO32, ADC1 ch4 |
 | 11 | `D21` | GPIO21 | `D35` | GPIO35, ADC1 ch7, input-only |
@@ -115,7 +115,7 @@ Mapping as implemented and confirmed on the board (USB connector at top, both co
 
 GPIO0 is a strapping pin but is not on these headers. Labels are matched exactly (case-sensitive) and without the "(16)"-style hints shown in `PLAN.md`.
 
-**Decided, not yet implemented (2026-11-29, `DECISIONS.md` C-042):** `D2`, `D5`, `D12` and `D15` will be reserved and rejected for every function, and `D4` is allowed for digital input/output/PWM (not ADC). The table and the code above still describe the M0.5 behavior (strap pins allowed, flagged) until follow-up task M0.10 is done.
+**Boot-strap reservation (M0.10, 2026-11-29, `DECISIONS.md` C-042) — implemented and host-tested, not hardware-tested:** `D2`, `D5`, `D12` and `D15` are rejected for digital input, digital output, PWM and ADC with the distinct status `BootStrapReserved`; `lookup` still finds them, so the validator can name the pin and say that it is a reserved boot-strapping pin. `D4` is allowed for digital input, digital output and PWM and rejected for ADC (ADC2). Exactly 19 header pins accept at least one function (25 GPIO header pins − 2 console − 4 boot-strap): `D4`, `RX2`, `TX2`, `D18`, `D19`, `D21`, `D22`, `D23`, `D13`, `D14`, `D27`, `D26`, `D25`, `D33`, `D32`, `D35`, `D34`, `VN`, `VP`. How `D4` behaves on this dev board's wiring is a hardware check still to be done (M2.2/M2.3).
 
 ### Physical pin-label verification (M0.8) — verified by the user, 2026-11-29
 
@@ -135,10 +135,10 @@ Specified in `PLAN.md` §3–§6 (MQTT topics, JSON configuration, commissioning
 ## Hardware notes
 
 - 3.3 V logic only; do not assume the ADC measures the full 3.3 V range.
-- GPIO34/35/36/39 are input-only without internal pulls; boot-strapping pins (GPIO0, 2, 5, 12, 15) have startup constraints; UART0 (GPIO1/3) is reserved for the console; ADC2 is not used.
+- GPIO34/35/36/39 are input-only without internal pulls; boot-strapping pins (GPIO0, 2, 5, 12, 15) have startup constraints and the exposed ones (`D2`, `D5`, `D12`, `D15`) are reserved and rejected by the board definition; UART0 (GPIO1/3) is reserved for the console; ADC2 is not used.
 - Board hardware observed by task M0.6 (2026-11-28, **verified on the target**): ESP32-D0WDQ6 rev v1.0, 4 MB flash (3.3 V), CP2102 USB-UART bridge. Module marking `WROOM-32` and the pin labels were confirmed by the user's visual inspection (task M0.8, 2026-11-29).
 - The board pin-label mapping in `PLAN.md` §2.1 matches the physical board (task M0.8; see "Board definition").
-- GPIO12 (`D12`) is sampled at reset to select the flash supply voltage (low = 3.3 V, high = 1.8 V per the SDK docs); the flash on this board is 3.3 V, so do not hold `D12` high at reset. GPIO2, 5, 12 and 15 are strapping pins; the other startup constraints are in the ESP32 datasheet, "Boot Configurations".
+- GPIO12 (`D12`) is sampled at reset to select the flash supply voltage (low = 3.3 V, high = 1.8 V per the SDK docs); the flash on this board is 3.3 V, so do not hold `D12` high at reset. GPIO2, 5, 12 and 15 are strapping pins and are reserved (`D2`, `D5`, `D12`, `D15`); the other startup constraints are in the ESP32 datasheet, "Boot Configurations".
 - GPIO16/17 (`RX2`/`TX2`) are free on WROOM-32 modules (the installed board is a WROOM-32) but wired to PSRAM on WROVER modules (`DECISIONS.md` OQ-021, resolved).
 
 ## Repository conventions

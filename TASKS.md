@@ -112,7 +112,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Board data lives separately from core logic. — **Met** (`components/board/`, no dependency on any other project code; no core logic exists yet).
 - **Verify at:** H (physical label check is M0.8)
 - **Files created (for the user to commit):** `components/board/CMakeLists.txt`, `components/board/include/board.hpp`, `components/board/board_sdk_check.cpp`, `host_test/test_board.cpp`. **Modified:** `host_test/CMakeLists.txt`.
-- **Follow-up (2026-11-29, user decision C-042):** the boot-strap pins `D2`, `D5`, `D12`, `D15` will be reserved for all functions (this task left them configurable, flagged only) and `D4` is confirmed as allowed; the change is scheduled as M0.10. The evidence below describes the code as implemented and verified on 2026-11-29.
+- **Follow-up (2026-11-29, user decision C-042):** the boot-strap pins `D2`, `D5`, `D12`, `D15` will be reserved for all functions (this task left them configurable, flagged only) and `D4` is confirmed as allowed; the change was made in M0.10 (Verified 2026-11-29, level H). The evidence below describes the M0.5 code as implemented and verified before that change (22 tests); the current state is 26 tests.
 - **Evidence (2026-11-29, evidence level H; nothing flashed, no GPIO initialized or driven, no hardware access):**
   - Design: header-only, constexpr, platform-independent C++20 (`board.hpp`, no ESP-IDF headers). Native numbers are stored as plain `int8_t` equal to the `gpio_num_t` / `adc_channel_t` enumerator values. `board_sdk_check.cpp` (target build only, contains no code) `static_assert`s the table against the installed SoC headers. Public interface and decisions: C-047 (formerly P-025).
   - SDK facts verified from the installed v6.1.1 tree and docs: V-017.
@@ -189,7 +189,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 
 ### M0.9 M0 documentation and gate review
 - **Status:** Pending (reviewed 2026-11-29; **not** Verified — see "Remaining for Verified")
-- **Depends:** M0.1–M0.8 (all Verified) and M0.10 (board change decided 2026-11-29; the board-mapping part of the gate evidence is to be re-run after it)
+- **Depends:** M0.1–M0.8 (all Verified) and M0.10 (Verified 2026-11-29, level H; the board-mapping part of the gate is to be re-run in the clean checkout of the M0.10 commit)
 - **Decisions:** OQ-022 (resolved by P-026), OQ-019 (open observation), DECISIONS §6 (PLAN iteration discrepancy, open)
 - **Acceptance:** `README.md` build/flash/monitor/test instructions verified end-to-end from a clean checkout; all M0 gate items shown with evidence; open questions for M1 listed.
   - Build instructions from a clean checkout — **Met at level H** (review below).
@@ -213,9 +213,9 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Flash — **T for the M0.7 build** (agent 2026-11-28: bootloader/partition table/app written with hash verified, no erase; user 2026-11-29: flash verified). Not repeated for HEAD.
   - Boot log — **T** (agent capture 2026-11-28 quoted under M0.7; user-confirmed 2026-11-29). Raw output of the user's 2026-11-29 session was not captured by the agent.
   - Native console responds — **T** (user, `idf.py monitor`: prompt, `help`, unknown command, line editing/history). The asynchronous-log coexistence check is deferred to M3.5 by the user's decision and is not an M0 gate item.
-  - Board mapping tests pass — **H** (22 tests in a clean checkout), plus labels confirmed on the board by the user (M0.8, **T**, user-reported).
+  - Board mapping tests pass — **H** (22 tests in a clean checkout at the time of the review; after M0.10 the suite has 26 tests, to be re-run in the clean checkout of the M0.10 commit), plus labels confirmed on the board by the user (M0.8, **T**, user-reported).
 - **Remaining for Verified (M0.9 stays Pending until these are done or explicitly waived by the user):**
-  1. Hardware: build the clean checkout (or HEAD) and flash it, then confirm on the board the boot log, `esp> ` prompt and `help` (README steps `idf.py -p <PORT> flash` and `idf.py -p <PORT> monitor`; normal flash only, no `erase-flash`). Needs the user's authorization and port.
+  1. Hardware (**planned by the user**): after the user commits M0.10, the user verifies from a clean checkout of **that commit**: a normal flash (`idf.py -p <PORT> flash`, no `erase-flash`), the boot log, the `esp> ` prompt and the `help` command (`idf.py -p <PORT> monitor`), together with the clean-checkout build and host tests (26 `test_board` tests expected). Until this evidence is recorded, M0.9 stays **Pending**.
   2. ~~Decide what "reproducible build" means for the gate (OQ-022).~~ **Decided 2026-11-29 (P-026 (6)):** a repeatable successful build; no `sdkconfig` change.
   3. ~~Decide the documentation gaps below (fix or accept).~~ **Decided 2026-11-29 (P-026 (7)):** the cosmetic gaps are accepted unchanged.
   4. The PLAN iteration discrepancy (DECISIONS §6) is still open: the repository `PLAN.md` reads "iteration 7" while the approved plan is iteration 8.
@@ -232,20 +232,26 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 - **Evidence:** see "Review evidence" above (level H); hardware items listed under "Remaining for Verified".
 
 ### M0.10 Board definition: boot-strap pin reservation and D4 policy (follow-up to M0.5)
-- **Status:** Pending
+- **Status:** Verified (2026-11-29; evidence level H — host-tested and target-built; physical behavior of `D4` is checked on the target in M2.2/M2.3)
 - **Depends:** M0.5 (Verified)
 - **Decisions:** C-042, C-047, C-041 (19 eligible GPIOs)
-- **Why:** user decision 2026-11-29 (C-042) reserves the exposed boot-strap pins for all functions and confirms `D4`; M0.5 left the boot-strap pins configurable (flag only). This is a code change to a Verified task, so it is a separate task; it must be done before M0.9 is re-reviewed and before M1.5.
+- **Why:** user decision 2026-11-29 (C-042) reserves the exposed boot-strap pins for all functions and confirms `D4`; M0.5 left the boot-strap pins configurable (flag only). This is a code change to a Verified task, so it is a separate task; it had to be done before M0.9 is re-reviewed and before M1.5.
 - **Acceptance (host tests, plus target build):**
-  - `board::check_function` rejects `D2`, `D5`, `D12` and `D15` for **every** function (digital input, digital output, PWM, ADC) with a new status distinct from the other rejections, so that M1.5 can name the pin and say it is a reserved boot-strapping pin. `lookup` still finds them.
-  - `D4`: digital input, digital output and PWM accepted; ADC rejected as `Adc2Unsupported`; no boot-strap flag.
-  - `RX0`/`TX0` stay `ConsoleReserved`; input-only, pull, ADC1 and ADC2 behavior of M0.5 unchanged. The M0.5 test `test_boot_strap_pins_identified_but_still_configurable` is replaced by tests of the new rule; the other M0.5 tests still pass.
-  - A host test shows that exactly 19 header pins accept at least one function (25 GPIO header pins − 2 console − 4 boot-strap) and names them.
-  - Mutation-style check as in M0.5 for the new rule (removing a reservation makes a test fail).
-  - `idf.py build` still succeeds (activated shell) and `board_sdk_check.cpp` still compiles; README mapping table wording ("strap … allowed") updated to "reserved".
-  - No GPIO is initialized or driven.
+  - `board::check_function` rejects `D2`, `D5`, `D12` and `D15` for **every** function (digital input, digital output, PWM, ADC) with a new status distinct from the other rejections, so that M1.5 can name the pin and say it is a reserved boot-strapping pin. `lookup` still finds them. — **Met** (`Status::BootStrapReserved`; tests `test_boot_strap_pins_are_reserved_for_every_function`, `test_boot_strap_rejection_is_distinct_from_the_other_rejections`).
+  - `D4`: digital input, digital output and PWM accepted; ADC rejected as `Adc2Unsupported`; no boot-strap flag. — **Met** (`test_d4_is_allowed_for_digital_and_pwm_but_not_adc`, `test_boot_strap_flags_are_exactly_d2_d5_d12_d15`).
+  - `RX0`/`TX0` stay `ConsoleReserved`; input-only, pull, ADC1 and ADC2 behavior of M0.5 unchanged. The M0.5 test `test_boot_strap_pins_identified_but_still_configurable` is replaced by tests of the new rule; the other M0.5 tests still pass. — **Met** (three M0.5 tests whose inputs included boot-strap pins were adjusted: the ADC2 list, the no-ADC list and the "output-capable pins" loop now exclude the reserved pins, which have their own tests).
+  - A host test shows that exactly 19 header pins accept at least one function (25 GPIO header pins − 2 console − 4 boot-strap) and names them. — **Met** (`test_exactly_19_header_pins_accept_at_least_one_function`).
+  - Mutation-style check as in M0.5 for the new rule (removing a reservation makes a test fail). — **Met** (10 mutations, below).
+  - `idf.py build` still succeeds (activated shell) and `board_sdk_check.cpp` still compiles; README mapping table wording ("strap … allowed") updated to "reserved". — **Met.**
+  - No GPIO is initialized or driven. — **Met** (the change is one status value and one comparison in constexpr code; no driver code or ESP-IDF header is involved).
 - **Verify at:** H (physical behavior of `D4` is checked on the target in M2.2/M2.3)
-- **Evidence:** —
+- **Files modified (for the user to commit):** `components/board/include/board.hpp`, `host_test/test_board.cpp`, `README.md`, `DECISIONS.md`, `TASKS.md`. `board_sdk_check.cpp` and the CMake files are unchanged.
+- **Evidence (2026-11-29, evidence level H; nothing flashed, no hardware access, no GPIO initialized or driven; working tree was clean at the start):**
+  - Change: `enum class Status` gained `BootStrapReserved`; `check_function` returns it for any pin with the existing `boot_strap` flag after the console check and before the per-function checks (so it takes precedence over `Adc2Unsupported` and `NoAdc1`). The pin table is unchanged. The stale "labels are UNVERIFIED" comment at the top of `board.hpp` was replaced by the M0.8 result.
+  - `host_test/run.sh` (activated shell) → exit 0; ctest "100% tests passed, 0 tests failed out of 2"; `./host_test/build/test_board` → "26 Tests 0 Failures 0 Ignored OK" (22 before; one test replaced by four, plus the 19-pin test). Built with `-Wall -Wextra -Werror -std=c++20`.
+  - Test sensitivity (mutations of a copy of `board.hpp` under `/tmp`, repository untouched; each made `test_board` fail): reservation removed (2 failures); reservation skipped for ADC (1); reservation skipped for pins that are also ADC2 pins (2); wrong status returned (1); reservation skipped for digital input (2); `D4` flagged as boot-strap (6); `D5` flag removed (4); `D15` flag removed (4); `lookup` hiding boot-strap pins (6); ADC allowed on `D4` (4). The unmutated copy passed all 26.
+  - `idf.py build` (activated shell, existing build directory) → exit 0, 0 lines containing `warning:`; `board_sdk_check.cpp.obj` recompiled against the changed header; `wroom_io_controller.bin` 0x2f540 bytes (unchanged), bootloader 0x6530 bytes. The firmware code does not reference the board component yet, so the image is unchanged by construction.
+  - Not done / not claimed: nothing was flashed or booted; the electrical and wiring behavior of `D4` and of the reserved pins is not tested (M2.2/M2.3); a clean-checkout build of the M0.10 commit is part of M0.9, which the user will perform.
 
 ---
 
@@ -329,7 +335,8 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
   - The stored configuration is re-validated at every startup; if it is missing or invalid, the safe empty I/O configuration is used, management stays available where possible, the failure is logged, and the stored data is **preserved** (not erased) for diagnosis. A newly stored configuration becomes active only after an explicit reboot (C-010).
   - Active and stored configurations are separate objects.
   - Storage is behind a narrow interface so host tests can fake it (host: an invalid set leaves the prior stored config intact; a `set_blob` failure and a `commit` failure are each reported explicitly and never as success; an identical write is skipped).
-  - On target: store, reboot, read back (T). On target: replacing an 8,192-byte normalized blob with a different 8,192-byte blob, repeatedly, while the Wi-Fi/PHY data and the MQTT settings are present in the same partition, succeeds (V-018: the new value is written before the old one is erased and fragmentation can fail large blobs); the result is recorded. If it fails, it is reported to the user before the partition size is changed (OQ-025).
+  - On target: store, reboot, read back (T).
+  - On target, **OQ-025 verification** (V-018: the new value is written before the old one is erased, and fragmentation can make large blobs fail): repeatedly replace the blob under the **same key**, alternating between two **distinct 8,192-byte test blobs** (A, B), each replacement followed by `nvs_commit` and a read-back comparison; the number of replacements is chosen and recorded (at least 50 suggested). Record **which other NVS data was present** in the partition during the test (for example the Wi-Fi/PHY data and the MQTT settings, or an explicit statement that they were absent, with namespaces and entry counts) and the NVS statistics (`nvs_get_stats`) before and after. Any failure (error code, replacement number, statistics) is **reported to the user before any partition change is proposed**; the partition is not changed on the agent's own initiative (C-043, P-026 (8)).
 - **Verify at:** H for logic; T for NVS behavior and capacity (power-loss behavior is M6.2)
 - **Evidence:** —
 
