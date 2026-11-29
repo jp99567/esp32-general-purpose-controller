@@ -56,6 +56,10 @@ set(BLOCK_FILTER_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter)
 add_host_test(test_block_filter test_block_filter.cpp ${BLOCK_FILTER_DIR}/block_filter.cpp)
 target_include_directories(test_block_filter PRIVATE ${BLOCK_FILTER_DIR}/include)
 
+# Filter parameter validation (M1.2) lives in block_filter.hpp; this test also constructs the filter from validated values.
+add_host_test(test_filter_params test_filter_params.cpp ${BLOCK_FILTER_DIR}/block_filter.cpp)
+target_include_directories(test_filter_params PRIVATE ${BLOCK_FILTER_DIR}/include)
+
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
 if(HOST_TEST_DEMO_FAIL)
