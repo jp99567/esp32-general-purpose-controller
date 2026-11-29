@@ -47,7 +47,7 @@ Status: **verified** (M0.1, 2026-11-28): activation succeeded and `idf.py --vers
 
 ## Build, flash and monitor
 
-Build (**verified**, task M0.2, 2026-11-28, from a clean working tree; re-verified from a fresh `git clone` of the committed HEAD in the M0.9 review, 2026-11-29: exit 0, no warnings, same app size, builds are not byte-identical between checkouts, `DECISIONS.md` OQ-022). Run in an activated shell (see above), in the repository root:
+Build (**verified**, task M0.2, 2026-11-28, from a clean working tree; re-verified from a fresh `git clone` of the committed HEAD in the M0.9 review, 2026-11-29: exit 0, no warnings, same app size, builds are not byte-identical between checkouts, which is accepted: `DECISIONS.md` OQ-022, P-026). Run in an activated shell (see above), in the repository root:
 
 ```
 idf.py set-target esp32   # creates sdkconfig (git-ignored) and build/ (git-ignored)

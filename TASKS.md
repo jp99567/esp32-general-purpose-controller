@@ -190,7 +190,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 ### M0.9 M0 documentation and gate review
 - **Status:** Pending (reviewed 2026-11-29; **not** Verified — see "Remaining for Verified")
 - **Depends:** M0.1–M0.8 (all Verified) and M0.10 (board change decided 2026-11-29; the board-mapping part of the gate evidence is to be re-run after it)
-- **Decisions:** OQ-022 (open), OQ-019 (open observation), DECISIONS §6 (PLAN iteration discrepancy, open)
+- **Decisions:** OQ-022 (resolved by P-026), OQ-019 (open observation), DECISIONS §6 (PLAN iteration discrepancy, open)
 - **Acceptance:** `README.md` build/flash/monitor/test instructions verified end-to-end from a clean checkout; all M0 gate items shown with evidence; open questions for M1 listed.
   - Build instructions from a clean checkout — **Met at level H** (review below).
   - Host-test instructions from a clean checkout — **Met at level H** (review below).
@@ -209,15 +209,15 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - Tracked-file hygiene: no `/home/…` paths and no secret-like strings in tracked files other than PLAN.md (not scanned for paths); no empty directories or stub components. `/dev/ttyUSB0` appears in README/TASKS/DECISIONS as an example port ("yours may differ"); one historical `/tmp/m03_scratch` mention in TASKS (M0.3 evidence).
   - Source history: `main/main.cpp` and `main/CMakeLists.txt` last changed in the M0.7 commit `b88ddf9`; the board component was added afterwards (`ad89fc2`) and emits no code, so the committed firmware is expected to behave like the M0.7 image, but the committed HEAD firmware itself has **not** been flashed or booted.
 - **M0 gate review (PLAN §9: "reproducible build and flash, boot log, native console responds; board mapping tests pass"):**
-  - Reproducible build — repeatable clean build **shown (H)**: succeeds from a fresh clone with the pinned lockfile, same size, 0 warnings; bit-identical output **not** shown, and the meaning of "reproducible" needs your decision (OQ-022).
+  - Reproducible build — repeatable clean build **shown (H)**: succeeds from a fresh clone with the pinned lockfile, same size, 0 warnings; bit-identical output **not** shown, and the gate is read as a repeatable successful build (decided under the user's delegation, P-026 (6), OQ-022 resolved).
   - Flash — **T for the M0.7 build** (agent 2026-11-28: bootloader/partition table/app written with hash verified, no erase; user 2026-11-29: flash verified). Not repeated for HEAD.
   - Boot log — **T** (agent capture 2026-11-28 quoted under M0.7; user-confirmed 2026-11-29). Raw output of the user's 2026-11-29 session was not captured by the agent.
   - Native console responds — **T** (user, `idf.py monitor`: prompt, `help`, unknown command, line editing/history). The asynchronous-log coexistence check is deferred to M3.5 by the user's decision and is not an M0 gate item.
   - Board mapping tests pass — **H** (22 tests in a clean checkout), plus labels confirmed on the board by the user (M0.8, **T**, user-reported).
 - **Remaining for Verified (M0.9 stays Pending until these are done or explicitly waived by the user):**
   1. Hardware: build the clean checkout (or HEAD) and flash it, then confirm on the board the boot log, `esp> ` prompt and `help` (README steps `idf.py -p <PORT> flash` and `idf.py -p <PORT> monitor`; normal flash only, no `erase-flash`). Needs the user's authorization and port.
-  2. Decide what "reproducible build" means for the gate (OQ-022).
-  3. Decide the documentation gaps below (fix or accept).
+  2. ~~Decide what "reproducible build" means for the gate (OQ-022).~~ **Decided 2026-11-29 (P-026 (6)):** a repeatable successful build; no `sdkconfig` change.
+  3. ~~Decide the documentation gaps below (fix or accept).~~ **Decided 2026-11-29 (P-026 (7)):** the cosmetic gaps are accepted unchanged.
   4. The PLAN iteration discrepancy (DECISIONS §6) is still open: the repository `PLAN.md` reads "iteration 7" while the approved plan is iteration 8.
 - **Documentation gaps found (not all fixed; items marked "fixed" were corrected in this review because the review disproved or settled them):**
   - README said the first `idf.py build` downloads the managed components; observed: `idf.py set-target` (CMake configure) does. *Fixed.*
@@ -228,7 +228,7 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
   - README "Configuration, protocol and commissioning" still says "Currently nothing is implemented or verified", which reads oddly next to the verified console/board sections.
   - The README flash step was recorded as verified on 2026-11-28 (agent) and the monitor step on 2026-11-29 (user); the 2026-11-29 user results have no raw output attached.
   - Git commit messages ("M7 implemented", "M4 done", "M3 done", "M0 implemented") do not map to TASKS IDs (e.g. "M7" apparently means M0.7), which makes traceability from a commit to a task manual.
-- **Open questions for M1** (updated 2026-11-29 after the user's decisions; details in DECISIONS.md): **resolved or confirmed:** OQ-004 and P-014 (C-038), OQ-005 (C-039), OQ-006 (C-040), OQ-007 (C-041), OQ-008 and OQ-020 (C-042), OQ-016 (C-043; power-loss behavior pending M6.2), P-003 (C-044), P-004 (C-045), P-019 (C-046), P-025 (C-047). **Still open:** OQ-023 (interpretation details adopted as provisional readings), OQ-024 (numeric bounds for H, debounce_scans, PWM frequency/resolution), OQ-025 (does an 8 KiB blob replacement fit in the 64 KiB NVS partition), OQ-022 (meaning of "reproducible build"). Also: the repository `PLAN.md` is iteration 7 while the approved plan is iteration 8; M1's gate text is taken from the repository copy, so please confirm iteration 8 changes nothing in §2.2, §2.3, §5 and §9 (M1) before M1 starts.
+- **Open questions for M1** (updated 2026-11-29 after the user's decisions; details in DECISIONS.md): **resolved or confirmed:** OQ-004 and P-014 (C-038), OQ-005 (C-039), OQ-006 (C-040), OQ-007 (C-041), OQ-008 and OQ-020 (C-042), OQ-016 (C-043; power-loss behavior pending M6.2), P-003 (C-044), P-004 (C-045), P-019 (C-046), P-025 (C-047), OQ-023 (a), (b), (f) and the `threshold`/`debounce_scans` bounds (C-048). **Decided under the user's delegation (P-026, provisional):** OQ-023 (c)–(e), OQ-024 (scan-interval maximum, PWM ranges), OQ-022. **Still open:** OQ-025 (a verification: does an 8 KiB blob replacement fit in the 64 KiB NVS partition; M1.6). Also: the repository `PLAN.md` is iteration 7 while the approved plan is iteration 8; M1's gate text is taken from the repository copy, so please confirm iteration 8 changes nothing in §2.2, §2.3, §5 and §9 (M1) before M1 starts.
 - **Evidence:** see "Review evidence" above (level H); hardware items listed under "Remaining for Verified".
 
 ### M0.10 Board definition: boot-strap pin reservation and D4 policy (follow-up to M0.5)
@@ -270,12 +270,12 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.2 Filter parameter validation and normalization
 - **Status:** Pending
 - **Depends:** M0.4
-- **Decisions:** C-002, C-003, C-004, C-040
+- **Decisions:** C-002, C-003, C-004, C-040, C-048
 - **Acceptance (host tests):**
   - N: 254→255 (even increased by one), 1 stays 1, 255 stays 255; 0, negative, 256 and larger values (including values that would wrap if narrowed) rejected **before** narrowing.
   - M: 1 and 65535 accepted; 0, negative, 65536 and larger rejected.
-  - H: nonnegative integer; negative rejected; default 0.
-  - These checks operate on already-converted wide integers; the JSON number → integer conversion (finite check, range check on the parsed number, truncation toward zero; C-040) belongs to M1.5. Upper bounds for H and `debounce_scans` are fixed with OQ-024.
+  - H: nonnegative integer; negative rejected; default 0; maximum 2,147,483,646 (`INT_MAX − 1`, C-048): 2,147,483,646 accepted, 2,147,483,647 and larger rejected.
+  - These checks operate on integers that are already converted; the JSON number → integer step (`cJSON_IsNumber()` check, `valueint` read, then these range checks; C-040) belongs to M1.5. Every field range must lie strictly inside (`INT_MIN`, `INT_MAX`) so that cJSON's saturated values fail the range check; the upper bounds for H and `debounce_scans` are fixed by C-048.
 - **Verify at:** H
 - **Evidence:** —
 
@@ -293,10 +293,10 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.4 Digital input debounce
 - **Status:** Pending
 - **Depends:** M0.4
-- **Decisions:** C-007, C-044
+- **Decisions:** C-007, C-044, C-048
 - **Acceptance (host tests):**
   - Count of 1 accepts immediately; count K accepts a new state only after K consecutive scans of the same candidate; any differing raw value resets the candidate count; unstable sequences never change the state.
-  - Initial reported state 0 until a state is established; counters saturate (no overflow).
+  - Initial reported state 0 until a state is established; counters saturate (no overflow); a debounce count of 2,147,483,646 (maximum, C-048) is supported and tested at its boundary.
   - Flush returns current debounced state.
 - **Verify at:** H
 - **Evidence:** —
@@ -304,16 +304,17 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 ### M1.5 Configuration schema: parse, validate, normalize
 - **Status:** Pending
 - **Depends:** M0.3, M0.5, M0.10, M1.2
-- **Decisions:** C-024, C-028, C-038, C-039, C-040, C-041, C-042, C-044, C-045, C-046, C-047; OQ-023 and OQ-024 (implement the stated provisional readings and flag any conflict)
+- **Decisions:** C-024, C-028, C-038, C-039, C-040, C-041, C-042, C-044, C-045, C-046, C-047, C-048, P-026 (items 1–5, decided under the user's delegation)
 - **Acceptance (host tests):**
   - Accepts the example JSON in PLAN §5 (all five pins). The empty pin map is valid. The built-in empty configuration uses a 10 ms scan interval. A submitted configuration must contain `version` (= 1), `scan_interval_ms` and `pins` (C-046).
-  - `scan_interval_ms` (C-038): a positive request is rounded **up** to the next 10 ms and exact multiples are kept (7→10, 10→10, 10.5→20, 15→20, a tiny positive value such as 0.001→10); the rule is applied to the requested value including fractions, with floating-point edge cases tested (values just above and just below a multiple of 10). Zero, negative, non-finite (including exponent overflow such as `1e999`) and out-of-range requests are rejected. The rounded interval is validated against the storable / tick-convertible maximum (derived from the stored type, the tick-count type and the 64-bit N×M×T arithmetic, then recorded in `DECISIONS.md`/`README.md`) before any conversion to ticks: the largest accepted value is accepted and a request that rounds above it is rejected. The effective (rounded) value is what the normalized JSON stores. The ms→ticks conversion is a separate, tested step.
-  - Number handling (C-040): numbers with fractions or exponents are accepted for integer fields; the parsed number must be finite and within the field's permitted range **before** the truncating cast (3.9→3, 1e2→100 where permitted; 0.9 rejected for M, 255.5 rejected for N, −0.5 rejected for nonnegative fields); strings, booleans and null where a number is required are rejected as wrong types.
-  - Structure (C-040): cJSON is used directly; the document must be complete with no trailing content (the cJSON option or check that achieves this is verified from the fetched header and tested with inputs such as `{}x`, `{} {}` and truncated text); duplicate keys in every object (top level, `pins`, each pin) and unknown fields are detected from the cJSON tree; fields not defined for a pin's function count as unknown (OQ-023 d); syntax errors rejected; the whole configuration is rejected on any error and the previous stored configuration is untouched.
+  - `scan_interval_ms` (C-038, C-040): checked with `cJSON_IsNumber()`, read through `valueint`, range-checked, then a positive value is rounded **up** to the next 10 ms with exact multiples kept (7→10, 10→10, 15→20, 11→20, 20→20); fractional input is truncated by cJSON first (10.5 reads as 10 and stays 10; 0.9 reads as 0 and is rejected). Zero, negative, non-numbers and out-of-range values are rejected, including huge literals that saturate (`1e999`, `1e10`) and values equal to `INT_MAX`/`INT_MIN`. The rounding is computed in 64-bit. The largest accepted value is 2,147,483,640 ms (P-026 (4)): 2,147,483,640 is accepted and 2,147,483,641 … 2,147,483,646 are rejected, so rounding never leaves the `int` range. The effective (rounded) value is what the normalized JSON stores. Ticks are `ms / 10` (no multiplication, so no overflow), a separate tested step; the build-time `CONFIG_FREERTOS_HZ == 100` check belongs to M2.5.
+  - Number handling (C-040): each numeric field is checked with `cJSON_IsNumber()` and anything else (string, boolean, null, object, array, missing) is an error; integers are read from `valueint` and then range-checked; fractions and exponents are accepted and truncated by cJSON (3.9→3, 1e2→100); consequences tested and documented: 0.9 rejected where the minimum is 1 (M, N, `debounce_scans`), 255.5 accepted as 255 for N, 65535.5 accepted as 65535 for M, −0.5 accepted as 0 for nonnegative fields, `"version": 1.9` accepted as 1 (confirmed, C-040); saturation covered: `1e999`, `1e10`, `-1e10` and values equal to `INT_MAX`/`INT_MIN` rejected for every integer field because each field's range lies strictly inside (`INT_MIN`, `INT_MAX`).
+  - Structure (C-040): cJSON is used directly; the document must be complete with no trailing content (the cJSON option or check that achieves this is verified from the fetched header and tested with inputs such as `{}x`, `{} {}` and truncated text); duplicate keys in every object (top level, `pins`, each pin) and unknown fields are detected from the cJSON tree; fields not defined for a pin's function count as unknown (P-026 (2)); syntax errors rejected; the whole configuration is rejected on any error and the previous stored configuration is untouched.
   - Names (C-039): `[A-Za-z0-9_-]{1,32}`, case-sensitive; unique across all inputs and outputs; `availability`, `config`, `request`, `response` rejected, `Config` accepted; boundary lengths 0, 1, 32, 33 and non-ASCII, separator and wildcard characters tested.
   - Board rules through `components/board` (C-047, C-042, C-044), each with a specific error string: unknown label; non-configurable header position; console pins; **`D2`, `D5`, `D12`, `D15` rejected for every function with an error that names the pin and states that it is a reserved boot-strapping pin (replaces the former warning-only criterion)**; `D4` accepted for digital input, digital output and PWM and rejected for ADC (ADC2); output or PWM on an input-only pin; ADC on a non-ADC1 pin; pull-up or pull-down on a pin without internal pulls; PWM timer/channel conflicts as far as pure logic can determine (M2.1 completes this).
-  - Required fields enforced per function (ADC: `median_length`, `average_length`; digital input: `debounce_scans`); defaults applied for `threshold` 0, `pull` none, digital-output `initial_value` 0, PWM `frequency_hz` 1000, `resolution_bits` 10 and `initial_value` 0 (C-045, C-046); digital output initial value 0 or 1; PWM initial value within `0…2^bits−1`.
-  - Normalization: even N becomes N+1 (254→255); the normalized JSON contains the effective interval, the defaults and the normalized lengths, is deterministic (same input gives the same bytes) and idempotent (normalizing the normalized output gives the same bytes); its size is checked against the 8,192-byte cap before it is returned.
+  - Required fields enforced per function (ADC: `median_length`, `average_length`; digital input: `debounce_scans`); `threshold` accepts 0…2,147,483,646 and `debounce_scans` 1…2,147,483,646 (C-048), with both boundaries and the first rejected value tested; defaults applied for `threshold` 0, `pull` none, digital-output `initial_value` 0, PWM `frequency_hz` 1000, `resolution_bits` 10 and `initial_value` 0 (C-045, C-046); digital output initial value 0 or 1; PWM initial value within `0…2^bits−1`.
+  - PWM ranges (P-026 (5)): `frequency_hz` 1…40,000,000 and `resolution_bits` 1…20 as static range checks (boundaries and the first rejected values tested); the achievability rule is added in M2.1.
+  - Normalization: even N becomes N+1 (254→255); the normalized JSON is the compact serialization of the validated configuration (P-026 (1)) and contains the effective interval, the defaults and the normalized lengths, is deterministic (same input gives the same bytes) and idempotent (normalizing the normalized output gives the same bytes); its size is checked against the 8,192-byte cap before it is returned.
   - Limits (C-041): input larger than 8,192 bytes is rejected before parsing and before allocating; exactly 8,192 bytes is accepted; a full valid pin map (all 19 eligible pins with maximum-length names; if peripheral limits make some 19-pin combinations invalid, the valid combination with the largest normalized text) normalizes to at most 8,192 bytes, shown by a test.
   - The parser calls cJSON only after the bounded-size check; no allocation proportional to untrusted size happens before that check.
 - **Verify at:** H
@@ -348,11 +349,11 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 ### M2.1 Resource plan and conflict validation
 - **Status:** Pending
 - **Depends:** M0.5, M1.5
-- **Decisions:** C-041, C-045, OQ-024
+- **Decisions:** C-041, C-045, P-026, V-020
 - **Acceptance:**
   - Verified from `driver/ledc.h` and docs: number of LEDC timers/channels, speed modes and frequency/resolution relationship on ESP32; the actual achievable frequency/resolution is checked at configuration time (e.g. via `ledc_find_suitable_duty_resolution` or equivalent) and invalid combinations rejected.
   - PWM pins sharing a timer require identical frequency/resolution; conflicts rejected with a specific error.
-  - Peripheral capacity limits are derived and recorded: the maximum number of PWM pins (LEDC timers, channels, speed modes) and the accepted `frequency_hz` / `resolution_bits` ranges (OQ-024); at most 6 ADC1 pins; the overall pin count is bounded by the 19 eligible GPIOs (C-041).
+  - Peripheral capacity limits are derived and recorded: the default decision (P-026 (5)) is LEDC low-speed mode only, the 80 MHz APB clock, at most 8 PWM pins and at most 4 distinct (frequency, resolution) pairs, verified here against `ledc.h` and the docs and corrected if they differ (V-020); the driver's achievability rule is added to the M1.5 validator (e.g. 20 MHz at 3 bits rejected); at most 6 ADC1 pins; the overall pin count is bounded by the 19 eligible GPIOs (C-041).
   - Host tests for the pure part; ADC1-only and input-only rules reused from the board definition.
 - **Verify at:** H (hardware behavior in M2.3)
 - **Evidence:** —
@@ -397,7 +398,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 - **Depends:** M1.1, M1.3, M1.4, M2.2, M2.4
 - **Decisions:** C-005, C-038 (OQ-004 resolved)
 - **Acceptance:**
-  - One **unpinned** (no core affinity) FreeRTOS task using `xTaskDelayUntil()` for ADC1 and digital inputs, with a common interval T for all of them; T comes from the effective (already rounded up) `scan_interval_ms` of the active configuration (C-038); the ms→ticks conversion is the tested M1.5 step. Filters count samples and blocks directly and take no time input. `CONFIG_FREERTOS_HZ` stays 100; the build must fail if the 10 ms granularity assumption stops holding (e.g. a `static_assert` on `CONFIG_FREERTOS_HZ`), and setting it explicitly in `sdkconfig.defaults` is considered when implementing.
+  - One **unpinned** (no core affinity) FreeRTOS task using `xTaskDelayUntil()` for ADC1 and digital inputs, with a common interval T for all of them; T comes from the effective (already rounded up) `scan_interval_ms` of the active configuration (C-038); the ms→ticks conversion is `ms / 10` (the tested M1.5 step; P-026 (4)), with a build-time check that `CONFIG_FREERTOS_HZ == 100` and a check of the tick type and the `xTaskDelayUntil` interval limit from the installed headers. Filters count samples and blocks directly and take no time input. `CONFIG_FREERTOS_HZ` stays 100; the build must fail if the 10 ms granularity assumption stops holding (e.g. a `static_assert` on `CONFIG_FREERTOS_HZ`), and setting it explicitly in `sdkconfig.defaults` is considered when implementing.
   - Overruns are counted, and missed scan slots are skipped: after a delay the next wake-up is re-anchored to the next future slot, so no burst of back-to-back samples ever follows. The `xTaskDelayUntil` return-value semantics and the tick-conversion overflow behavior are verified from the installed v6.1.1 FreeRTOS headers before use. The slot-skip/overrun arithmetic is host-tested where it is pure logic (including tick-counter wraparound).
   - Per scan: one raw sample per enabled ADC channel; digital inputs debounced by scan count; filter buffers allocated at init only; no network, flash or verbose logging in the loop.
   - Latest results available via snapshot/coalescing (no unbounded queue).
@@ -691,7 +692,7 @@ Gate (PLAN §9): all previous gates pass on real target; measured scan timing, h
 ### M6.4 Extreme parameters and malformed input
 - **Status:** Pending
 - **Depends:** M6.1
-- **Acceptance:** maximum filter sizes (N=255, M=65535), N=M=1, malformed/oversize MQTT payloads, malformed commands and JSON behave as specified, including the 8,192/8,193-byte JSON and 1,024/1,025-byte command boundaries (C-041), `scan_interval_ms` rounding (7, 10, 10.5, 15; C-038) and numeric truncation (3.9, 1e2; C-040) through the real MQTT path; scan overruns measured under load (T).
+- **Acceptance:** maximum filter sizes (N=255, M=65535), N=M=1, malformed/oversize MQTT payloads, malformed commands and JSON behave as specified, including the 8,192/8,193-byte JSON and 1,024/1,025-byte command boundaries (C-041), `scan_interval_ms` rounding (7, 10, 15, and 10.5 reading as 10; C-038) and numeric truncation (3.9, 1e2) and saturation (`1e999`) handling (C-040) through the real MQTT path; scan overruns measured under load (T).
 - **Verify at:** T
 - **Evidence:** —
 
