@@ -47,7 +47,7 @@ Status: **verified** (M0.1, 2026-11-28): activation succeeded and `idf.py --vers
 
 ## Build, flash and monitor
 
-Build (**verified**, task M0.2, 2026-11-28, from a clean working tree; re-verified from a fresh `git clone` of the committed HEAD in the M0.9 review, 2026-11-29: exit 0, no warnings, same app size, builds are not byte-identical between checkouts, which is accepted: `DECISIONS.md` OQ-022, P-026). Run in an activated shell (see above), in the repository root:
+Build (**verified**, task M0.2, 2026-11-28, from a clean working tree; re-verified from a fresh `git clone` of commit `6cdced08f53b06319440fbfcd628527492aad4e0` for M0.9, 2026-11-29: exit 0, 0 warnings, app 0x2f540 bytes (193,856), builds are not byte-identical between checkouts, which is accepted: `DECISIONS.md` OQ-022, P-026). Run in an activated shell (see above), in the repository root:
 
 ```
 idf.py set-target esp32   # creates sdkconfig (git-ignored) and build/ (git-ignored)
@@ -78,7 +78,7 @@ Do **not** run `erase-flash` unless you intend to wipe stored configuration and 
 
 ## Tests
 
-Host tests of pure logic (**verified**, task M0.4, 2026-11-28; board-definition tests added and run in M0.5, 2026-11-29: 2 test executables, all passing; re-run from a fresh clone in the M0.9 review, 2026-11-29, including the failing-demo exit code 8): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
+Host tests of pure logic (**verified**, task M0.4, 2026-11-28; board-definition tests added and run in M0.5, 2026-11-29: 2 test executables, all passing; re-run from a fresh clone of commit `6cdced08` for M0.9, 2026-11-29: 26 `test_board` tests and 3 `test_smoke` tests pass; the failing-demo variant exits 8): Unity 2.6.0 from the installed ESP-IDF, plain CMake, host compiler (C++20), real cJSON from `managed_components/` (`DECISIONS.md` C-035, C-036; C++20 compatibility of platform-independent code is required, C-037). Run in an activated shell, in the repository root:
 
 ```
 host_test/run.sh                          # configure, build, run all host tests; non-zero exit on failure
