@@ -248,5 +248,6 @@ extern "C" void app_main(void)
     print_stats("at end");
     ESP_LOGI(TAG, "M16 SUMMARY check1=%s oq025_as_found=%s oq025_with_stand_in=%s", check1 ? "PASS" : "FAIL", as_found ? "PASS" : "FAIL",
              with_stand_in ? "PASS" : "FAIL");
+    ESP_LOGI(TAG, "M16 STACK main task: minimum free stack ever = %u bytes of 16384", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
     ESP_LOGI(TAG, "M16 DONE");
 }

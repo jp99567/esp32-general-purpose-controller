@@ -1,4 +1,5 @@
 # Same partition table as the main application (the real 64 KiB "nvs" partition), found relative to this project.
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../partitions.csv"
-# parse() and its results are a few KiB of stack.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# parse() returns ParseResult (a 1.6 KiB Configuration inside) by value and this check's app_main keeps several of them:
+# 8192 bytes overflowed in the first run (see TASKS.md M1.6). The product's task stacks are sized from a measurement, not from this value.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
