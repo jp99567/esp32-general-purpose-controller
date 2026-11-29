@@ -12,14 +12,8 @@ namespace block_filter {
 
 inline constexpr uint8_t kMaxMedianLength = 255;
 inline constexpr int64_t kMaxAverageLength = 65535;
-inline constexpr int64_t kMaxThreshold = 2147483646;  // INT_MAX - 1: cJSON saturates larger values to INT_MAX (C-048)
+inline constexpr int64_t kMaxThreshold = std::numeric_limits<int>::max() - 1;  // INT_MAX - 1: cJSON saturates larger values to INT_MAX (C-048)
 inline constexpr uint32_t kDefaultThreshold = 0;
-
-static_assert(kMaxThreshold == std::numeric_limits<int>::max() - 1);
-
-// Parameter validation (PLAN §2.2; DECISIONS.md C-002, C-003, C-004, C-048). Inputs are taken as int64_t and range-checked
-// before any narrowing, so a value that would wrap into the valid range (257, 65537, 2^32 + 1, -255, ...) is rejected.
-// std::nullopt means rejected: nothing is clamped or rounded. The JSON number -> integer step belongs to M1.5.
 
 // Median length N: 1..255. An even N is increased by one after the range check (254 -> 255). The result is odd.
 constexpr std::optional<uint8_t> normalize_median_length(int64_t n)
