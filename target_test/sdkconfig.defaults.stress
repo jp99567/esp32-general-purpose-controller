@@ -1,0 +1,2 @@
+# Opt-in OQ-025 stress test (see README.md "M1.6 target checks"); selected by idf.py -DM16_OQ025_STRESS=ON.
+CONFIG_M16_OQ025_STRESS=y

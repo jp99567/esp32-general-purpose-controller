@@ -20,6 +20,7 @@
 #include "nvs_flash.h"
 #include "nvs_storage.hpp"
 
+
 static const char *TAG = "M16";
 
 // 15 ms rounds up to 20; median_length 4 is normalized to 5. The stored text must be the normalized one.
@@ -30,8 +31,10 @@ static const char kInput[] =
 // A different valid configuration, saved first so that the check-1 save is a real write and not "unchanged".
 static const char kPrime[] = R"({"version":1,"scan_interval_ms":30,"pins":{}})";
 
+#if CONFIG_M16_OQ025_STRESS
 constexpr size_t kBlobSize = 8192;
 constexpr int kReplacements = 100;
+#endif
 
 static void print_stats(const char *label)
 {
@@ -61,6 +64,7 @@ static void list_entries(const char *label)
     ESP_LOGI(TAG, "M16 ENTRIES %s: %u entries listed", label, count);
 }
 
+#if CONFIG_M16_OQ025_STRESS
 static void fill_blob(uint8_t *buffer, int which)
 {
     for (size_t i = 0; i < kBlobSize; ++i) {
@@ -159,6 +163,9 @@ static bool run_oq025(const char *label)
     return true;
 }
 
+#endif  // CONFIG_M16_OQ025_STRESS
+
+#if CONFIG_M16_OQ025_STRESS
 // Stand-in for other data in the partition (NOT real Wi-Fi/PHY/MQTT data): one 2,048-byte blob and six integers.
 static bool write_stand_in()
 {
@@ -188,6 +195,7 @@ static void remove_stand_in()
         nvs_close(handle);
     }
 }
+#endif  // CONFIG_M16_OQ025_STRESS
 
 extern "C" void app_main(void)
 {
@@ -233,7 +241,8 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "M16 CHECK1 FAIL: the save did not report success");
     }
 
-    // ---- Check 2: OQ-025 ----
+    // ---- Check 2: OQ-025 (opt-in: CONFIG_M16_OQ025_STRESS) ----
+#if CONFIG_M16_OQ025_STRESS
     list_entries("before OQ025 (other NVS data present)");
     const bool as_found = run_oq025("as-found");
     bool with_stand_in = false;
@@ -248,6 +257,10 @@ extern "C" void app_main(void)
     print_stats("at end");
     ESP_LOGI(TAG, "M16 SUMMARY check1=%s oq025_as_found=%s oq025_with_stand_in=%s", check1 ? "PASS" : "FAIL", as_found ? "PASS" : "FAIL",
              with_stand_in ? "PASS" : "FAIL");
+#else
+    ESP_LOGI(TAG, "M16 OQ025 SKIPPED: the stress test is off (CONFIG_M16_OQ025_STRESS=n); no repeated replacements, no stand-in writes");
+    ESP_LOGI(TAG, "M16 SUMMARY check1=%s oq025=SKIPPED", check1 ? "PASS" : "FAIL");
+#endif
     ESP_LOGI(TAG, "M16 STACK main task: minimum free stack ever = %u bytes of 16384", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
     ESP_LOGI(TAG, "M16 DONE");
 }

@@ -130,16 +130,30 @@ Procedure (visual inspection only: no probing, no jumpers, no firmware needed, n
 
 Result (reported by the user; not observed by the agent): module marking `WROOM-32` (suffix not stated); 15 pins per side; labels `VN`/`VP` and the `D<n>` style; every position, `RX2`/`TX2`/`RX0`/`TX0`, `EN`/`3V3`/`VIN`/`GND` and the ADC1 pins match the table. No discrepancy with `PLAN.md` §2.1. `DECISIONS.md` OQ-021 (GPIO16/17) is resolved by this; OQ-020 (GPIO4 and the strapping list) was later resolved by the user (C-042).
 
-## M1.6 target checks (run on the board, 2026-11-29)
+## M1.6 target checks
 
-Two checks of the NVS persistence run on the board from the separate project `target_test/`. Check 1: save a configuration, reboot, read it back. Check 2 (`DECISIONS.md` OQ-025): 100 alternating replacements of two distinct 8,192-byte blobs under one temporary key in the real 64 KiB `nvs` partition, each committed and read back, with the NVS entries and `nvs_get_stats` printed. **Results (hardware-verified, second run): both passed**, see `TASKS.md` M1.6 and `DECISIONS.md` V-023. The first run failed because the check application's own main-task stack (8 KiB) overflowed; it was fixed in the check application (16 KiB). Flashing `target_test/` replaces the main application until the main firmware is flashed again; it does not erase the `nvs` partition and writes only the namespaces `m16_cfg`, `m16_test` and `m16_other` (`m16_cfg/config` stays after the run).
+The checks run on the board from the separate project `target_test/` and flash it over the serial port. Check 1 (save a configuration, reboot, read it back) is part of every build. Check 2 is the OQ-025 stress test (100 alternating replacements of two distinct 8,192-byte blobs under one temporary key, plus stand-in NVS writes). **It is opt-in and off by default.**
+
+Default build (short check; OQ-025 reports `SKIPPED`):
 
 ```
 . ~/.espressif/tools/activate_idf_v6.1.1.sh
 cd target_test
-idf.py -p <PORT> flash monitor      # read the lines starting with "M16"; exit the monitor with Ctrl+]
+idf.py set-target esp32 && idf.py build
+idf.py -p <PORT> flash monitor      # read the lines starting with "M16"; exit with Ctrl+]
 cd .. && idf.py -p <PORT> flash     # restore the main firmware
 ```
+
+Stress build, for initial capacity verification or after a change to the NVS layout, the blob limit or the persistence implementation:
+
+```
+cd target_test
+idf.py -DM16_OQ025_STRESS=ON set-target esp32 && idf.py build
+idf.py -p <PORT> flash monitor      # expect "M16 OQ025 as-found PASS" and "with-stand-in PASS"
+cd .. && idf.py -p <PORT> flash     # restore the main firmware
+```
+
+Flashing `target_test/` replaces the main application until the main firmware is flashed again. It does not erase the `nvs` partition; the stress build writes only the namespaces `m16_test` and `m16_other` and removes what it created. OQ-025 stays **pending** until the stress build has passed on the ESP32 (`DECISIONS.md` OQ-025). The earlier always-on run is recorded as history in `DECISIONS.md` V-023 and `TASKS.md` M1.6.
 
 ## Configuration, protocol and commissioning
 

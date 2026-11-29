@@ -1,0 +1,13 @@
+menu "M1.6 target checks"
+
+    config M16_OQ025_STRESS
+        bool "Run the OQ-025 NVS stress test (100 blob replacements, stand-in NVS writes)"
+        default n
+        help
+            Off (default): only the short JSON save -> reboot -> read-back check runs, and OQ-025 is reported as SKIPPED.
+            On: after check 1, the OQ-025 procedure runs (100 alternating replacements of two distinct 8,192-byte blobs under
+            one temporary key, each committed and read back), once as found and once with stand-in NVS entries written to the
+            namespace m16_other. Enable for initial capacity verification or after changes to the NVS layout, the blob limit or
+            the persistence implementation. It writes NVS entries and removes only the ones it created.
+
+endmenu

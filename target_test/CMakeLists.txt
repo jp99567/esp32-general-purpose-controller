@@ -3,7 +3,13 @@
 # so it runs against the real 64 KiB NVS partition. See README.md "M1.6 target checks".
 cmake_minimum_required(VERSION 3.22)
 
-set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/../sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
+# Default build: the short check only (OQ-025 SKIPPED). Opt-in stress test: idf.py -DM16_OQ025_STRESS=ON set-target esp32
+option(M16_OQ025_STRESS "Build the OQ-025 NVS stress test (opt-in, default OFF)" OFF)
+set(_m16_defaults "${CMAKE_CURRENT_LIST_DIR}/../sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
+if(M16_OQ025_STRESS)
+    list(APPEND _m16_defaults "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.stress")
+endif()
+set(SDKCONFIG_DEFAULTS "${_m16_defaults}")
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../components/board"
     "${CMAKE_CURRENT_LIST_DIR}/../components/block_filter"
