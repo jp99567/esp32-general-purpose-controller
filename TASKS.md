@@ -228,19 +228,25 @@ Gate (PLAN §9): reproducible build and flash, boot log, native console responds
 Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535 works without overflow, M=0/65536 rejected; N=M=1 works; independent channels and exact block boundaries; strict threshold equality does not publish; debounce rejects unstable sequences; invalid config leaves prior stored config intact.
 
 ### M1.1 ADC block filter (median then average)
-- **Status:** Pending
+- **Status:** Verified (2026-11-29; evidence level H — host-tested and target-built; no hardware involved)
 - **Depends:** M0.4
-- **Decisions:** C-001, C-002, C-003, C-006, C-038, P-002
+- **Decisions:** C-001, C-002, C-003, C-006, C-038, P-002 (unaffected, M2.4), P-027 (design)
 - **Acceptance (host tests):**
-  - Median block of N raw samples followed by average of M medians; a result consumes exactly N×M samples; non-overlapping; no sliding windows.
-  - Result produced exactly at block boundaries (not before, not after); partial blocks are never reported; initial result 0.
-  - N=M=1 valid; M=65535 with maximum 12-bit samples (4095) produces no overflow (sum ≤ 268365825 in `uint32_t`); average truncates toward zero.
-  - Two or more channels with different N/M run independently.
-  - Preallocated buffers only; no allocation after construction/initialization.
-  - Filters are driven by sample and block counts only (no time, tick or scan-interval input): a result consumes exactly N×M samples regardless of T (C-038).
+  - Median block of N raw samples followed by average of M medians; a result consumes exactly N×M samples; non-overlapping; no sliding windows. — **Met** (`test_result_exactly_on_sample_n_times_m_across_successive_cycles`, `test_blocks_are_non_overlapping_and_do_not_leak_into_each_other`; the independent reference model in `test_independent_instances_with_different_n_and_m` uses `std::sort` and 64-bit sums, not the implementation's code).
+  - Result produced exactly at block boundaries (not before, not after); partial blocks are never reported; initial result 0. — **Met** (`test_initial_result_is_zero_and_partial_input_never_reports`; `add_sample` returns true only on sample N×M of each cycle, checked for every sample of 3,000-sample streams; `latest()` is unchanged by partial blocks and partial groups).
+  - N=M=1 valid; M=65535 with maximum 12-bit samples (4095) produces no overflow (sum ≤ 268365825 in `uint32_t`); average truncates toward zero. — **Met** (`test_n_equals_m_equals_1_reports_every_sample`, `test_m_65535_at_raw_4095_does_not_overflow` with N=1 and N=3 (196,605 samples), `test_m_65535_with_mixed_values_matches_the_reference`, `test_average_truncates_toward_zero` including 12284/3 → 4094).
+  - Two or more channels with different N/M run independently. — **Met** (`test_independent_instances_with_different_n_and_m`: five instances (3/2, 5/1, 1/4, 3/2 on different data, 255/1) fed round-robin; after every round each instance's `latest()` equals its own reference).
+  - Preallocated buffers only; no allocation after construction/initialization. — **Met** (`static_assert` that `BlockFilter` is trivially copyable and trivially destructible, so it owns no heap; `test_sample_ingestion_allocates_nothing` counts global `operator new` calls over 200,000 samples: zero; the 255-sample `uint16_t` buffer is a member of the object).
+  - Filters are driven by sample and block counts only (no time, tick or scan-interval input): a result consumes exactly N×M samples regardless of T (C-038). — **Met** (structural: the interface `add_sample(uint16_t)` / `latest()` has no time parameter and the component includes no ESP-IDF or time header).
 - **Verify at:** H
-- **Evidence:** —
-
+- **Interface (`components/block_filter/include/block_filter.hpp`, namespace `block_filter`):** `class BlockFilter` with `BlockFilter(uint8_t median_length, uint16_t average_length)`, `bool add_sample(uint16_t raw)` (true exactly on sample N×M of each cycle; the new value is then in `latest()`), `uint16_t latest() const` (0 until the first result; reads no partial state and changes nothing), and `kMaxMedianLength = 255`. Preconditions, established by M1.2 and **not checked** here: N odd 1…255, M 1…65535, raw samples valid 12-bit values. Internals: `uint16_t samples_[255]`, `uint32_t sum_`, `uint16_t` group counter, `uint8_t` block counter; the block median is taken in place with `std::nth_element` at the end of each block. `sizeof(BlockFilter)` is 524 bytes on the host (510-byte buffer plus 14 bytes of state and padding; the target layout is the same by member types, not measured).
+- **Files created (for the user to commit):** `components/block_filter/CMakeLists.txt`, `components/block_filter/include/block_filter.hpp`, `components/block_filter/block_filter.cpp`, `host_test/test_block_filter.cpp`. **Modified:** `host_test/CMakeLists.txt` (adds `test_block_filter`, compiled together with the component's own `block_filter.cpp`), `TASKS.md`, `DECISIONS.md`, `README.md`.
+- **Evidence (2026-11-29, evidence level H; working tree clean at the start; nothing flashed, no hardware access):**
+  - `host_test/run.sh` (activated shell, ESP-IDF v6.1.1) → exit 0; ctest "100% tests passed, 0 tests failed out of 3"; `test_block_filter` → "11 Tests 0 Failures 0 Ignored OK"; `test_board` → 26 tests and `test_smoke` → 3 tests, still passing. Built with `-Wall -Wextra -Werror -std=c++20`.
+  - Test sensitivity (12 mutations of a `/tmp` copy of the implementation, repository untouched; each made `test_block_filter` fail, exit codes 1–8): average rounded to nearest; 16-bit sum; group counter not reset; sum not reset; result reported after every block; partial group reported; minimum instead of median; median index off by one; block completes one sample early; sum shared between instances (static); buffer size 254; one heap allocation per sample. The unmutated copy passed all 11.
+  - Target: `idf.py reconfigure` (needed once for the new component directory) and `idf.py build` → exit 0, 0 lines containing `warning:`; `block_filter.cpp.obj` compiled with `-std=gnu++26 -fno-exceptions -Og -Wall -Werror`; `wroom_io_controller.bin` 0x2f540 bytes (unchanged: the application does not reference the filter yet, so it is compiled into the component library but not linked).
+  - Same implementation in both builds: the host compile database (`host_test/build/compile_commands.json`) and the target compile database (`build/compile_commands.json`) each contain exactly one entry for `block_filter.cpp`, and both resolve to `components/block_filter/block_filter.cpp`. There is no second copy or fork of the algorithm.
+  - Not done / not claimed: no hardware test; the filter is not yet fed by the ADC (M2.4/M2.5); stack/heap use and run time on the target are not measured (M2.8); parameter validation and even-N normalization are M1.2.
 ### M1.2 Filter parameter validation and normalization
 - **Status:** Pending
 - **Depends:** M0.4

@@ -56,7 +56,7 @@ idf.py build
 
 Result observed: build succeeds with no compiler warnings (the build uses `-Werror`); the minimal application with the console is 0x2f540 bytes (0x22ba0 before the console). Flags in effect: `-std=gnu++26 -fno-exceptions -fno-rtti` (SDK defaults; see `DECISIONS.md` C-029, V-011).
 
-Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run. A from-scratch build (fresh clone, `idf.py set-target esp32`, `idf.py build`; M0.9 review, 2026-11-29) compiled it without that step.
+Project layout: `CMakeLists.txt`, `main/` (`CMakeLists.txt`, `main.cpp`, `idf_component.yml`), `components/board/` (static board definition, see "Board definition" below), `components/block_filter/` (ADC block median/average filter, pure logic, `DECISIONS.md` P-027), `partitions.csv` (4 MB flash, single factory app, no OTA; `DECISIONS.md` C-030, C-032), `sdkconfig.defaults`. When a new directory is added under `components/`, run `idf.py reconfigure` once: in M0.5 an existing `build/` did not compile the new component until `idf.py reconfigure` was run. A from-scratch build (fresh clone, `idf.py set-target esp32`, `idf.py build`; M0.9 review, 2026-11-29) compiled it without that step.
 
 Flash (**verified**, task M0.7, 2026-11-28, on the target board; run in an activated shell, board connected; the serial device here was `/dev/ttyUSB0` — yours may differ):
 
@@ -84,6 +84,8 @@ Host tests of pure logic (**verified**, task M0.4, 2026-11-28; board-definition 
 host_test/run.sh                          # configure, build, run all host tests; non-zero exit on failure
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
+
+The suite has three test executables: `test_smoke` (3 tests), `test_board` (26) and `test_block_filter` (11; M1.1, compiled with the component's own `block_filter.cpp`, the same source file the ESP-IDF build compiles; host-tested and target-built, no hardware involved).
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 

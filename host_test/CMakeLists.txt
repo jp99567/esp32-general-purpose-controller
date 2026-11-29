@@ -50,6 +50,12 @@ target_link_libraries(test_smoke PRIVATE cjson)
 add_host_test(test_board test_board.cpp)
 target_include_directories(test_board PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/board/include)
 
+# ADC block filter (components/block_filter): the host test compiles the very same source file that the
+# ESP-IDF target build compiles as the `block_filter` component.
+set(BLOCK_FILTER_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter)
+add_host_test(test_block_filter test_block_filter.cpp ${BLOCK_FILTER_DIR}/block_filter.cpp)
+target_include_directories(test_block_filter PRIVATE ${BLOCK_FILTER_DIR}/include)
+
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)
 if(HOST_TEST_DEMO_FAIL)
