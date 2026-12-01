@@ -32,9 +32,11 @@ extern "C" void tearDown(void) {}
 
 namespace {
 
-std::string doc(const std::string &pins, const std::string &interval = "10", const std::string &version = "1")
+std::string doc(const std::string &pins, const std::string &interval = "10", const std::string &version = "1",
+                const std::string &pwm = "")
 {
-    return "{\"version\":" + version + ",\"scan_interval_ms\":" + interval + ",\"pins\":{" + pins + "}}";
+    return "{\"version\":" + version + ",\"scan_interval_ms\":" + interval +
+           (pwm.empty() ? "" : ",\"pwm\":" + pwm) + ",\"pins\":{" + pins + "}}";
 }
 
 std::string pin(const std::string &label, const std::string &object) { return "\"" + label + "\":" + object; }
@@ -89,19 +91,20 @@ static void test_plan_example_is_accepted_and_normalized_deterministically(void)
     const char *example = R"({
   "version": 1,
   "scan_interval_ms": 10,
+  "pwm": {"frequency_hz": 1000, "resolution_bits": 10},
   "pins": {
     "D34": {"function": "adc", "name": "adc1", "median_length": 5, "average_length": 10, "threshold": 0},
     "D35": {"function": "adc", "name": "adc2", "median_length": 3, "average_length": 4, "threshold": 5},
     "D18": {"function": "digital_input", "name": "digin0", "debounce_scans": 3, "pull": "none"},
     "D19": {"function": "digital_output", "name": "digout0", "initial_value": 0},
-    "D25": {"function": "pwm", "name": "pwm0", "frequency_hz": 1000, "resolution_bits": 10, "initial_value": 0}
+    "D25": {"function": "pwm", "name": "pwm0", "initial_value": 0}
   }
 })";
     const std::string expected =
-        R"({"version":1,"scan_interval_ms":10,"pins":{)"
+        R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{)"
         R"("D18":{"function":"digital_input","name":"digin0","debounce_scans":3,"pull":"none"},)"
         R"("D19":{"function":"digital_output","name":"digout0","initial_value":0},)"
-        R"("D25":{"function":"pwm","name":"pwm0","frequency_hz":1000,"resolution_bits":10,"initial_value":0},)"
+        R"("D25":{"function":"pwm","name":"pwm0","initial_value":0},)"
         R"("D35":{"function":"adc","name":"adc2","median_length":3,"average_length":4,"threshold":5},)"
         R"("D34":{"function":"adc","name":"adc1","median_length":5,"average_length":10,"threshold":0}}})";
     const ParseResult r = parse(example);
@@ -111,11 +114,11 @@ static void test_plan_example_is_accepted_and_normalized_deterministically(void)
     TEST_ASSERT_EQUAL_STRING(expected.c_str(), parse(example).normalized.c_str());
     TEST_ASSERT_EQUAL_STRING(expected.c_str(), parse(r.normalized).normalized.c_str());
     const std::string shuffled =
-        R"({"pins":{"D25":{"resolution_bits":10,"name":"pwm0","function":"pwm","initial_value":0,"frequency_hz":1000},)"
+        R"({"pins":{"D25":{"name":"pwm0","function":"pwm","initial_value":0},)"
         R"("D19":{"initial_value":0,"name":"digout0","function":"digital_output"},)"
         R"("D34":{"threshold":0,"average_length":10,"median_length":5,"name":"adc1","function":"adc"},)"
         R"("D18":{"pull":"none","debounce_scans":3,"name":"digin0","function":"digital_input"},)"
-        R"("D35":{"threshold":5,"average_length":4,"median_length":3,"name":"adc2","function":"adc"}},"scan_interval_ms":10,"version":1})";
+        R"("D35":{"threshold":5,"average_length":4,"median_length":3,"name":"adc2","function":"adc"}},"pwm":{"resolution_bits":10,"frequency_hz":1000},"scan_interval_ms":10,"version":1})";
     TEST_ASSERT_EQUAL_STRING(expected.c_str(), parse(shuffled).normalized.c_str());
 }
 
@@ -123,7 +126,7 @@ static void test_empty_pin_map_and_built_in_empty_configuration(void)
 {
     const ParseResult r = parse(doc(""));
     TEST_ASSERT_TRUE(r.ok);
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pins":{}})", r.normalized.c_str());
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{}})", r.normalized.c_str());
     const app_config::Configuration empty = app_config::empty_configuration();
     TEST_ASSERT_EQUAL_UINT32(10u, empty.scan_interval_ms);
     for (const app_config::PinConfig &p : empty.pins) {
@@ -221,6 +224,10 @@ static void test_structure_complete_document_duplicates_and_unknown_fields(void)
     expect_error(R"({"version":1,"version":1,"scan_interval_ms":10,"pins":{}})", "duplicate key 'version'");
     expect_error(R"({"version":1,"scan_interval_ms":10,"scan_interval_ms":20,"pins":{}})", "duplicate key");
     expect_error(R"({"version":1,"scan_interval_ms":10,"pins":{},"pins":{}})", "duplicate key 'pins'");
+    expect_error(R"({"version":1,"scan_interval_ms":10,"pwm":[],"pins":{}})", "pwm must be an object");
+    expect_error(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"frequency_hz":2000},"pins":{}})", "duplicate key");
+    expect_error(R"({"version":1,"scan_interval_ms":10,"pwm":{"extra":1},"pins":{}})", "unknown field 'extra'");
+    expect_error(R"({"version":1,"scan_interval_ms":10,"pwm":{},"pwm":{},"pins":{}})", "duplicate key 'pwm'");
     expect_error(doc(pin("D34", adc_obj("a")) + "," + pin("D34", adc_obj("b"))), "duplicate key 'D34'");
     expect_error(doc(pin("D34", R"({"function":"adc","name":"a","name":"b","median_length":3,"average_length":2})")), "duplicate key 'name'");
     expect_error(R"({"version":1,"scan_interval_ms":10,"pins":{},"extra":1})", "unknown field 'extra'");
@@ -329,13 +336,13 @@ static void test_required_fields_and_defaults(void)
 
     const ParseResult a = parse(doc(pin("D34", adc_obj())));
     TEST_ASSERT_TRUE(a.ok);
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pins":{"D34":{"function":"adc","name":"n","median_length":3,"average_length":2,"threshold":0}}})",
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D34":{"function":"adc","name":"n","median_length":3,"average_length":2,"threshold":0}}})",
                              a.normalized.c_str());
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pins":{"D18":{"function":"digital_input","name":"n","debounce_scans":2,"pull":"none"}}})",
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D18":{"function":"digital_input","name":"n","debounce_scans":2,"pull":"none"}}})",
                              parse(doc(pin("D18", din_obj()))).normalized.c_str());
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pins":{"D19":{"function":"digital_output","name":"n","initial_value":0}}})",
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D19":{"function":"digital_output","name":"n","initial_value":0}}})",
                              parse(doc(pin("D19", dout_obj()))).normalized.c_str());
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pins":{"D25":{"function":"pwm","name":"n","frequency_hz":1000,"resolution_bits":10,"initial_value":0}}})",
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D25":{"function":"pwm","name":"n","initial_value":0}}})",
                              parse(doc(pin("D25", pwm_obj()))).normalized.c_str());
     // Even N is normalized in the stored text (254 -> 255, 4 -> 5).
     TEST_ASSERT_TRUE(parse(adc_with("4", "1", "0")).normalized.find("\"median_length\":5,") != std::string::npos);
@@ -348,6 +355,43 @@ static void test_required_fields_and_defaults(void)
     for (const char *bad : {"0", "0.9", "-1", "2147483647", "2147483648", "4294967297", "1e999", "1e10", "-1e10", "-2147483648", "\"2\"", "true"}) {
         expect_error(debounce(bad), "debounce_scans");
     }
+}
+
+static void test_shared_pwm_defaults_normalization_and_independent_initial_duties(void)
+{
+    const std::string two_pwm_pins =
+        pin("D25", R"({"function":"pwm","name":"pwm0","initial_value":0})") + "," +
+        pin("D26", R"({"function":"pwm","name":"pwm1","initial_value":512})");
+    const ParseResult defaults = parse(doc(pin("D25", pwm_obj())));
+    TEST_ASSERT_TRUE_MESSAGE(defaults.ok, defaults.error.c_str());
+    TEST_ASSERT_EQUAL_UINT32(1000u, defaults.config.pwm.frequency_hz);
+    TEST_ASSERT_EQUAL_UINT8(10, defaults.config.pwm.resolution_bits);
+    TEST_ASSERT_EQUAL_STRING(
+        R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D25":{"function":"pwm","name":"n","initial_value":0}}})",
+        defaults.normalized.c_str());
+
+    const ParseResult frequency_only = parse(doc(two_pwm_pins, "10", "1", R"({"frequency_hz":2000})"));
+    TEST_ASSERT_TRUE_MESSAGE(frequency_only.ok, frequency_only.error.c_str());
+    TEST_ASSERT_EQUAL_UINT32(2000u, frequency_only.config.pwm.frequency_hz);
+    TEST_ASSERT_EQUAL_UINT8(10, frequency_only.config.pwm.resolution_bits);
+
+    const ParseResult resolution_only = parse(doc(two_pwm_pins, "10", "1", R"({"resolution_bits":12})"));
+    TEST_ASSERT_TRUE_MESSAGE(resolution_only.ok, resolution_only.error.c_str());
+    TEST_ASSERT_EQUAL_UINT32(1000u, resolution_only.config.pwm.frequency_hz);
+    TEST_ASSERT_EQUAL_UINT8(12, resolution_only.config.pwm.resolution_bits);
+
+    const ParseResult shared = parse(doc(two_pwm_pins, "10", "1", R"({"frequency_hz":1000,"resolution_bits":10})"));
+    TEST_ASSERT_TRUE_MESSAGE(shared.ok, shared.error.c_str());
+    const std::size_t d25 = static_cast<std::size_t>(board::lookup("D25").pin - board::kPins);
+    const std::size_t d26 = static_cast<std::size_t>(board::lookup("D26").pin - board::kPins);
+    TEST_ASSERT_EQUAL_UINT32(0u, shared.config.pins[d25].initial_value);
+    TEST_ASSERT_EQUAL_UINT32(512u, shared.config.pins[d26].initial_value);
+    TEST_ASSERT_EQUAL_STRING(
+        R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D26":{"function":"pwm","name":"pwm1","initial_value":512},"D25":{"function":"pwm","name":"pwm0","initial_value":0}}})",
+        shared.normalized.c_str());
+    const std::size_t first_pwm = shared.normalized.find("\"pwm\":{\"frequency_hz\"");
+    TEST_ASSERT_TRUE(first_pwm != std::string::npos);
+    TEST_ASSERT_TRUE(shared.normalized.find("\"pwm\":{\"frequency_hz\"", first_pwm + 1) == std::string::npos);
 }
 
 static void test_digital_output_initial_value(void)
@@ -364,9 +408,10 @@ static void test_digital_output_initial_value(void)
 static void test_pwm_ranges_and_initial_value_limit(void)
 {
     auto pwm = [](const std::string &f, const std::string &b, const std::string &v) {
-        return doc(pin("D25", "{\"function\":\"pwm\",\"name\":\"n\",\"frequency_hz\":" + f + ",\"resolution_bits\":" + b + ",\"initial_value\":" + v + "}"));
+        return doc(pin("D25", "{\"function\":\"pwm\",\"name\":\"n\",\"initial_value\":" + v + "}"), "10", "1",
+                   "{\"frequency_hz\":" + f + ",\"resolution_bits\":" + b + "}");
     };
-    // The static ranges are 1..40,000,000 Hz and 1..20 bits; the pairs below are also achievable (M2.1 adds that rule).
+    // The static ranges are 1..40,000,000 Hz and 1..20 bits; the pairs below are achievable.
     expect_ok(pwm("39063", "1", "0"), "lowest frequency that is achievable at 1 bit");
     expect_ok(pwm("40000000", "1", "1"), "maximum frequency at 1 bit");
     expect_ok(pwm("1", "20", "1048575"), "minimum frequency at the maximum resolution");
@@ -387,6 +432,10 @@ static void test_pwm_ranges_and_initial_value_limit(void)
     expect_error(pwm("1000", "-1e10", "0"), "resolution_bits");
     expect_error(pwm("\"1000\"", "10", "0"), "frequency_hz must be a number");
     expect_error(pwm("1000", "null", "0"), "resolution_bits must be a number");
+
+    // Legacy per-pin clock fields are unknown under schema v1.
+    expect_error(doc(pin("D25", R"({"function":"pwm","name":"n","frequency_hz":1000})")), "unknown field 'frequency_hz'");
+    expect_error(doc(pin("D25", R"({"function":"pwm","name":"n","resolution_bits":10})")), "unknown field 'resolution_bits'");
 }
 
 static void test_whole_configuration_is_rejected_on_any_error(void)
@@ -430,14 +479,10 @@ static void test_size_limit_is_checked_before_parsing_and_allocating(void)
 static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
 {
     // The 19 eligible pins with 32-character names, within the peripheral limits of M2.1: 6 ADC pins (maximum filter values),
-    // 8 PWM pins (the maximum number of channels) sharing 4 timers with maximum-length numbers, and 5 digital inputs.
+    // 8 PWM pins (the maximum number of channels) sharing one timer, and 5 digital inputs.
     const char *adc_pins[] = {"VP", "VN", "D32", "D33", "D34", "D35"};
     const char *pwm_pins[] = {"D4", "RX2", "TX2", "D18", "D19", "D21", "D22", "D23"};
     const char *din_pins[] = {"D13", "D14", "D27", "D26", "D25"};
-    struct Pair {
-        const char *frequency, *bits, *initial;
-    };
-    const Pair pairs[] = {{"40000000", "1", "1"}, {"20000000", "2", "3"}, {"10000000", "3", "7"}, {"5000000", "4", "15"}};
     std::string pins;
     int index = 10;
     auto name = [&]() { return std::string(30, 'n') + std::to_string(index++); };
@@ -445,16 +490,13 @@ static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
         pins += (pins.empty() ? "" : ",") + pin(label, "{\"function\":\"adc\",\"name\":\"" + name() +
                                                 "\",\"median_length\":255,\"average_length\":65535,\"threshold\":2147483646}");
     }
-    int n = 0;
     for (const char *label : pwm_pins) {
-        const Pair &pr = pairs[n++ / 2];  // two pins per pair: shared timers
-        pins += "," + pin(label, "{\"function\":\"pwm\",\"name\":\"" + name() + "\",\"frequency_hz\":" + pr.frequency +
-                                 ",\"resolution_bits\":" + pr.bits + ",\"initial_value\":" + pr.initial + "}");
+        pins += "," + pin(label, "{\"function\":\"pwm\",\"name\":\"" + name() + "\",\"initial_value\":1048575}");
     }
     for (const char *label : din_pins) {
         pins += "," + pin(label, "{\"function\":\"digital_input\",\"name\":\"" + name() + "\",\"debounce_scans\":2147483646,\"pull\":\"down\"}");
     }
-    const std::string input = doc(pins, "2147483640");
+    const std::string input = doc(pins, "2147483640", "1", R"({"frequency_hz":1,"resolution_bits":20})");
     const ParseResult r = parse(input);
     TEST_ASSERT_TRUE_MESSAGE(r.ok, r.error.c_str());
     int used = 0;
@@ -464,15 +506,14 @@ static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
     TEST_ASSERT_EQUAL_INT(19, used);
     TEST_ASSERT_TRUE(r.normalized.size() <= app_config::kMaxJsonBytes);
     TEST_ASSERT_EQUAL_STRING(r.normalized.c_str(), parse(r.normalized).normalized.c_str());  // idempotent
-    const app_config::PwmPlanResult plan = app_config::plan_pwm(r.config);
-    TEST_ASSERT_TRUE_MESSAGE(plan.ok, plan.error.c_str());
-    TEST_ASSERT_EQUAL_UINT32(8u, plan.plan.channel_count);
-    TEST_ASSERT_EQUAL_UINT32(4u, plan.plan.timer_count);
+    TEST_ASSERT_EQUAL_UINT32(1u, r.config.pwm.frequency_hz);
+    TEST_ASSERT_EQUAL_UINT8(20, r.config.pwm.resolution_bits);
     std::printf("full 19-pin map: input %zu bytes, normalized %zu bytes (limit %zu)\n", input.size(), r.normalized.size(),
                 app_config::kMaxJsonBytes);
     // All 19 pins really are the eligible ones: any 20th pin is one of the six reserved/console pins and is rejected.
-    expect_error(doc(pins + "," + pin("D2", dout_obj("zz"))), "D2 is a reserved boot-strapping pin");
-    expect_error(doc(pins + "," + pin("RX0", dout_obj("zz"))), "RX0 is reserved for the UART0 console");
+    const std::string settings = R"({"frequency_hz":1,"resolution_bits":20})";
+    expect_error(doc(pins + "," + pin("D2", dout_obj("zz")), "2147483640", "1", settings), "D2 is a reserved boot-strapping pin");
+    expect_error(doc(pins + "," + pin("RX0", dout_obj("zz")), "2147483640", "1", settings), "RX0 is reserved for the UART0 console");
 }
 
 static void test_normalization_is_idempotent_for_varied_inputs(void)
@@ -508,6 +549,7 @@ int main(void)
     RUN_TEST(test_names);
     RUN_TEST(test_board_rules_give_pin_specific_errors);
     RUN_TEST(test_required_fields_and_defaults);
+    RUN_TEST(test_shared_pwm_defaults_normalization_and_independent_initial_duties);
     RUN_TEST(test_digital_output_initial_value);
     RUN_TEST(test_pwm_ranges_and_initial_value_limit);
     RUN_TEST(test_whole_configuration_is_rejected_on_any_error);

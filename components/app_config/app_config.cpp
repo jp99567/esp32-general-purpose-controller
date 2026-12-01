@@ -178,7 +178,7 @@ bool parse_pin(const cJSON *entry, Configuration &config, std::string &error)
         keys_ok = check_unknown(entry, {"function", "name", "initial_value"}, where, error);
         break;
     case board::Function::Pwm:
-        keys_ok = check_unknown(entry, {"function", "name", "frequency_hz", "resolution_bits", "initial_value"}, where, error);
+        keys_ok = check_unknown(entry, {"function", "name", "initial_value"}, where, error);
         break;
     }
     if (!keys_ok) {
@@ -264,35 +264,87 @@ bool parse_pin(const cJSON *entry, Configuration &config, std::string &error)
         break;
     }
     case board::Function::Pwm: {
-        if (!read_int(entry, "frequency_hz", false, where, v, error)) return false;
-        const int64_t frequency = v ? *v : kDefaultPwmFrequencyHz;
-        if (frequency < 1 || frequency > kMaxPwmFrequencyHz) { error = range_error(where, "frequency_hz", "1..40000000"); return false; }
-        if (!read_int(entry, "resolution_bits", false, where, v, error)) return false;
-        const int64_t bits = v ? *v : kDefaultPwmResolutionBits;
-        if (bits < 1 || bits > kMaxPwmResolutionBits) { error = range_error(where, "resolution_bits", "1..20"); return false; }
-        switch (check_pwm_pair(static_cast<uint32_t>(frequency), static_cast<uint8_t>(bits))) {
-        case PwmPairStatus::Ok:
-            break;
-        case PwmPairStatus::TooFast:
-            error = where + ": frequency_hz " + std::to_string(frequency) + " with resolution_bits " + std::to_string(bits) +
-                    " cannot be achieved by the LEDC timer: reduce frequency_hz or resolution_bits";
-            return false;
-        case PwmPairStatus::TooSlow:
-            error = where + ": frequency_hz " + std::to_string(frequency) + " with resolution_bits " + std::to_string(bits) +
-                    " cannot be achieved by the LEDC timer: increase frequency_hz or resolution_bits";
-            return false;
-        }
         if (!read_int(entry, "initial_value", false, where, v, error)) return false;
         const int64_t initial = v ? *v : 0;
-        if (initial < 0 || initial > (int64_t{1} << bits) - 1) { error = range_error(where, "initial_value", "0..2^resolution_bits-1"); return false; }
-        pin.frequency_hz = static_cast<uint32_t>(frequency);
-        pin.resolution_bits = static_cast<uint8_t>(bits);
+        if (initial < 0 || initial > (int64_t{1} << config.pwm.resolution_bits) - 1) {
+            error = range_error(where, "initial_value", "0..2^pwm.resolution_bits-1");
+            return false;
+        }
         pin.initial_value = static_cast<uint32_t>(initial);
         break;
     }
     }
 
     config.pins[found.pin - board::kPins] = pin;
+    return true;
+}
+
+bool parse_pwm_settings(const cJSON *object, Configuration &config, std::string &error)
+{
+    if (object != nullptr) {
+        if (!cJSON_IsObject(object)) {
+            error = "pwm must be an object";
+            return false;
+        }
+        if (!check_duplicates(object, "pwm", error) ||
+            !check_unknown(object, {"frequency_hz", "resolution_bits"}, "pwm", error)) {
+            return false;
+        }
+
+        std::optional<int64_t> value;
+        if (!read_int(object, "frequency_hz", false, "pwm", value, error)) {
+            return false;
+        }
+        const int64_t frequency = value ? *value : kDefaultPwmFrequencyHz;
+        if (frequency < 1 || frequency > kMaxPwmFrequencyHz) {
+            error = range_error("pwm", "frequency_hz", "1..40000000");
+            return false;
+        }
+        config.pwm.frequency_hz = static_cast<uint32_t>(frequency);
+
+        if (!read_int(object, "resolution_bits", false, "pwm", value, error)) {
+            return false;
+        }
+        const int64_t bits = value ? *value : kDefaultPwmResolutionBits;
+        if (bits < 1 || bits > kMaxPwmResolutionBits) {
+            error = range_error("pwm", "resolution_bits", "1..20");
+            return false;
+        }
+        config.pwm.resolution_bits = static_cast<uint8_t>(bits);
+    }
+
+    switch (check_pwm_pair(config.pwm.frequency_hz, config.pwm.resolution_bits)) {
+    case PwmPairStatus::Ok:
+        return true;
+    case PwmPairStatus::TooFast:
+        error = "pwm: frequency_hz " + std::to_string(config.pwm.frequency_hz) + " with resolution_bits " +
+                std::to_string(config.pwm.resolution_bits) +
+                " cannot be achieved by the LEDC timer: reduce frequency_hz or resolution_bits";
+        return false;
+    case PwmPairStatus::TooSlow:
+        error = "pwm: frequency_hz " + std::to_string(config.pwm.frequency_hz) + " with resolution_bits " +
+                std::to_string(config.pwm.resolution_bits) +
+                " cannot be achieved by the LEDC timer: increase frequency_hz or resolution_bits";
+        return false;
+    }
+    return false;
+}
+
+bool check_pwm_channel_limit(const Configuration &config, std::string &error)
+{
+    std::size_t channel_count = 0;
+    for (std::size_t i = 0; i < kPinCount; ++i) {
+        const PinConfig &pin = config.pins[i];
+        if (!pin.used || pin.function != board::Function::Pwm) {
+            continue;
+        }
+        if (channel_count == kMaxPwmChannels) {
+            error = std::string(board::kPins[i].label) + ": PWM channel limit exceeded: at most " +
+                    std::to_string(kMaxPwmChannels) + " PWM pins are supported";
+            return false;
+        }
+        ++channel_count;
+    }
     return true;
 }
 
@@ -325,7 +377,11 @@ std::optional<std::string> serialize(const Configuration &config)
 {
     std::string out = "{\"version\":1,\"scan_interval_ms\":";
     append_u(out, config.scan_interval_ms);
-    out += ",\"pins\":{";
+    out += ",\"pwm\":{\"frequency_hz\":";
+    append_u(out, config.pwm.frequency_hz);
+    out += ",\"resolution_bits\":";
+    append_u(out, config.pwm.resolution_bits);
+    out += "},\"pins\":{";
     bool first = true;
     for (std::size_t i = 0; i < kPinCount; ++i) {
         const PinConfig &p = config.pins[i];
@@ -364,10 +420,6 @@ std::optional<std::string> serialize(const Configuration &config)
             append_u(out, p.initial_value);
             break;
         case board::Function::Pwm:
-            out += ",\"frequency_hz\":";
-            append_u(out, p.frequency_hz);
-            out += ",\"resolution_bits\":";
-            append_u(out, p.resolution_bits);
             out += ",\"initial_value\":";
             append_u(out, p.initial_value);
             break;
@@ -379,49 +431,6 @@ std::optional<std::string> serialize(const Configuration &config)
         return std::nullopt;
     }
     return out;
-}
-
-PwmPlanResult plan_pwm(const Configuration &config)
-{
-    PwmPlanResult result;
-    PwmPlan &plan = result.plan;
-    for (std::size_t i = 0; i < kPinCount; ++i) {  // board-table order: deterministic
-        const PinConfig &pin = config.pins[i];
-        if (!pin.used || pin.function != board::Function::Pwm) {
-            continue;
-        }
-        const std::string label(board::kPins[i].label);
-        const PwmPairStatus status = check_pwm_pair(pin.frequency_hz, pin.resolution_bits);
-        if (status != PwmPairStatus::Ok) {
-            result.error = label + ": frequency_hz " + std::to_string(pin.frequency_hz) + " with resolution_bits " +
-                           std::to_string(pin.resolution_bits) + " cannot be achieved by the LEDC timer: " +
-                           (status == PwmPairStatus::TooFast ? "reduce" : "increase") + " frequency_hz or resolution_bits";
-            return result;
-        }
-        if (plan.channel_count == kMaxPwmChannels) {
-            result.error = label + ": PWM channel limit exceeded: at most " + std::to_string(kMaxPwmChannels) + " PWM pins are supported";
-            return result;
-        }
-        std::size_t timer = plan.timer_count;
-        for (std::size_t t = 0; t < plan.timer_count; ++t) {  // identical pairs share a timer
-            if (plan.timers[t].frequency_hz == pin.frequency_hz && plan.timers[t].resolution_bits == pin.resolution_bits) {
-                timer = t;
-                break;
-            }
-        }
-        if (timer == plan.timer_count) {
-            if (plan.timer_count == kMaxPwmTimers) {
-                result.error = label + ": PWM timer limit exceeded: at most " + std::to_string(kMaxPwmTimers) +
-                               " distinct frequency/resolution pairs are supported (this pin needs another one)";
-                return result;
-            }
-            plan.timers[plan.timer_count++] = PwmTimer{pin.frequency_hz, pin.resolution_bits};
-        }
-        plan.channels[plan.channel_count] = PwmChannel{i, static_cast<uint8_t>(plan.channel_count), static_cast<uint8_t>(timer)};
-        ++plan.channel_count;
-    }
-    result.ok = true;
-    return result;
 }
 
 ParseResult parse(std::string_view json)
@@ -449,7 +458,8 @@ ParseResult parse(std::string_view json)
         return result;
     }
     const std::string top = "configuration";
-    if (!check_duplicates(root.get(), top, error) || !check_unknown(root.get(), {"version", "scan_interval_ms", "pins"}, top, error)) {
+    if (!check_duplicates(root.get(), top, error) ||
+        !check_unknown(root.get(), {"version", "scan_interval_ms", "pwm", "pins"}, top, error)) {
         return result;
     }
 
@@ -471,6 +481,11 @@ ParseResult parse(std::string_view json)
     }
     result.config.scan_interval_ms = *interval;
 
+    if (!parse_pwm_settings(cJSON_GetObjectItemCaseSensitive(root.get(), "pwm"), result.config, error)) {
+        result.config = Configuration{};
+        return result;
+    }
+
     const cJSON *pins = cJSON_GetObjectItemCaseSensitive(root.get(), "pins");
     if (pins == nullptr) {
         error = top + ": missing pins";
@@ -490,8 +505,7 @@ ParseResult parse(std::string_view json)
         }
     }
 
-    if (const PwmPlanResult plan = plan_pwm(result.config); !plan.ok) {
-        error = plan.error;
+    if (!check_pwm_channel_limit(result.config, error)) {
         result.config = Configuration{};
         return result;
     }

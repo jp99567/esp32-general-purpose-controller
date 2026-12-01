@@ -86,7 +86,7 @@ std::string doc_with_pin(const std::string &name, const std::string &interval = 
 }
 
 const std::string kNormalizedA =
-    R"({"version":1,"scan_interval_ms":10,"pins":{"D18":{"function":"digital_input","name":"a","debounce_scans":3,"pull":"none"}}})";
+    R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D18":{"function":"digital_input","name":"a","debounce_scans":3,"pull":"none"}}})";
 
 }  // namespace
 
@@ -212,7 +212,8 @@ static void test_startup_with_nothing_stored_uses_the_empty_configuration(void)
     for (const auto &p : r.config.pins) {
         TEST_ASSERT_FALSE(p.used);
     }
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pins":{}})", app_config::serialize(store.active())->c_str());
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{}})",
+                             app_config::serialize(store.active())->c_str());
     TEST_ASSERT_EQUAL_INT(0, fake.write_calls);
     TEST_ASSERT_EQUAL_INT(0, fake.commit_calls);
 }

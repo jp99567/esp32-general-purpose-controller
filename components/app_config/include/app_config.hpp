@@ -17,18 +17,17 @@ namespace app_config {
 inline constexpr std::size_t kMaxJsonBytes = 8192;  // incoming and normalized JSON, text bytes (C-041)
 inline constexpr std::size_t kMaxNameLength = 32;
 inline constexpr int64_t kMaxScanIntervalMs = 2147483640;  // largest multiple of 10 not above INT_MAX - 1 (P-026 (4))
-inline constexpr int64_t kMaxPwmFrequencyHz = 40000000;    // P-026 (5); M2.1 adds the achievability rule
+inline constexpr int64_t kMaxPwmFrequencyHz = 40000000;
 inline constexpr int64_t kMaxPwmResolutionBits = 20;
 inline constexpr uint32_t kDefaultScanIntervalMs = 10;
 inline constexpr uint32_t kDefaultPwmFrequencyHz = 1000;
 inline constexpr uint8_t kDefaultPwmResolutionBits = 10;
 inline constexpr std::size_t kPinCount = sizeof(board::kPins) / sizeof(board::kPins[0]);
 
-// LEDC resource limits (DECISIONS.md P-026 (5), V-020, V-024): low-speed mode only, fixed 80 MHz APB source clock.
-// The ESP32 has 8 low-speed channels and 4 low-speed timers; identical (frequency, resolution) pairs share one timer.
-// app_config_sdk_check.cpp checks the counts against the installed SDK in the target build.
+// LEDC resource limits (DECISIONS.md C-049, V-020, V-024): low-speed mode only, fixed 80 MHz APB source clock.
+// All PWM pins use one shared low-speed timer and the ESP32 has 8 low-speed channels.
+// app_config_sdk_check.cpp checks the channel limit against the installed SDK in the target build.
 inline constexpr std::size_t kMaxPwmChannels = 8;
-inline constexpr std::size_t kMaxPwmTimers = 4;
 inline constexpr uint64_t kLedcSourceClockHz = 80000000;
 inline constexpr uint64_t kLedcDividerMin = 256;      // driver: a divider of 255 or less is invalid (LEDC_LL_FRACTIONAL_MAX)
 inline constexpr uint64_t kLedcDividerMax = 0x3FFFF;  // driver: LEDC_TIMER_DIV_NUM_MAX
@@ -45,7 +44,8 @@ enum class PwmPairStatus : uint8_t {
 // Inputs outside 1..40,000,000 Hz / 1..20 bits are not valid and are reported as TooFast.
 constexpr PwmPairStatus check_pwm_pair(uint32_t frequency_hz, uint8_t resolution_bits)
 {
-    if (frequency_hz == 0 || resolution_bits < 1 || resolution_bits > kMaxPwmResolutionBits) {
+    if (frequency_hz == 0 || frequency_hz > kMaxPwmFrequencyHz || resolution_bits < 1 ||
+        resolution_bits > kMaxPwmResolutionBits) {
         return PwmPairStatus::TooFast;
     }
     const uint64_t counts_per_second = static_cast<uint64_t>(frequency_hz) << resolution_bits;
@@ -83,38 +83,18 @@ struct PinConfig {
     uint32_t threshold = 0;         // adc: H
     uint32_t debounce_scans = 0;    // digital_input
     board::Pull pull = board::Pull::None;  // digital_input
-    uint32_t initial_value = 0;     // digital_output (0/1), pwm (0 .. 2^bits - 1)
-    uint32_t frequency_hz = 0;      // pwm
-    uint8_t resolution_bits = 0;    // pwm
+    uint32_t initial_value = 0;     // digital_output (0/1), pwm (0 .. 2^shared bits - 1)
+};
+
+struct PwmSettings {
+    uint32_t frequency_hz = kDefaultPwmFrequencyHz;
+    uint8_t resolution_bits = kDefaultPwmResolutionBits;
 };
 
 struct Configuration {
     uint32_t scan_interval_ms = kDefaultScanIntervalMs;  // effective (rounded) interval
+    PwmSettings pwm;
     PinConfig pins[kPinCount];                           // indexed like board::kPins; unused entries have used == false
-};
-
-// PWM resource plan: which LEDC low-speed timer and channel every PWM pin uses. Pins are taken in board-table order, so the
-// plan is deterministic whatever the order of the JSON input. Channels are numbered 0.. in that order; a timer is created
-// for the first pin with a new (frequency, resolution) pair and shared by every later pin with an identical pair.
-struct PwmTimer {
-    uint32_t frequency_hz = 0;
-    uint8_t resolution_bits = 0;
-};
-struct PwmChannel {
-    std::size_t pin_index = 0;  // index into board::kPins / Configuration::pins
-    uint8_t channel = 0;        // 0 .. kMaxPwmChannels - 1
-    uint8_t timer = 0;          // index into PwmPlan::timers
-};
-struct PwmPlan {
-    PwmTimer timers[kMaxPwmTimers];
-    std::size_t timer_count = 0;
-    PwmChannel channels[kMaxPwmChannels];
-    std::size_t channel_count = 0;
-};
-struct PwmPlanResult {
-    bool ok = false;
-    std::string error;  // names the first pin (board-table order) that exceeds a limit or cannot be achieved
-    PwmPlan plan;
 };
 
 // The built-in safe configuration: 10 ms scan interval, no pins (C-028).
@@ -134,10 +114,5 @@ struct ParseResult {
 // Validates a complete replacement configuration. The whole configuration is rejected on the first error. Input larger than
 // kMaxJsonBytes is rejected before anything is parsed or copied.
 ParseResult parse(std::string_view json);
-
-// Builds the PWM plan of a validated configuration and checks the capacity limits (at most kMaxPwmChannels PWM pins and
-// kMaxPwmTimers distinct frequency/resolution pairs) and the achievability of every pair. parse() calls it, so a configuration
-// returned by parse() always has a valid plan; M2.3 calls it again to obtain the assignment.
-PwmPlanResult plan_pwm(const Configuration &config);
 
 }  // namespace app_config

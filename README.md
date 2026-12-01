@@ -2,7 +2,7 @@
 
 Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin development board): digital inputs, digital outputs, PWM outputs and filtered ADC inputs, with MQTT as the remote interface and a minimal local console for commissioning. Local I/O keeps running independently of network connectivity.
 
-Status: **early bring-up.** Only the console skeleton and the static board definition exist; no I/O, network or configuration logic yet. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
+Status: **early bring-up.** The configuration schema, validation/normalization, NVS persistence logic and static board definition exist; hardware I/O and networking remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
 ## Development environment
 
@@ -24,7 +24,7 @@ Do not install or switch to a different ESP-IDF version without explicit approva
 
 ### Dependencies outside the SDK
 
-ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review). No application code uses them yet.
+ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review). The configuration parser uses cJSON; MQTT and network provisioning are not integrated yet.
 
 | Component | Purpose | Resolved version |
 |---|---|---|
@@ -85,7 +85,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite has nine test executables (the ninth is `test_pwm_resources`, 9 tests, M2.1: PWM timer/channel capacity, timer sharing and the LEDC achievability rule, host-tested and target-built only; the eighth is `test_config_store`, 11 tests, M1.6: persistence logic against a fake NVS storage); the earlier seven are: `test_debounce` (10 tests, M1.4) and `test_config` (16 tests, M1.5: JSON configuration schema, compiled with the real cJSON and the component's own `app_config.cpp`) are the last two; the first five are: `test_smoke` (3 tests), `test_board` (26), `test_block_filter` (11; M1.1), `test_filter_params` (13; M1.2, validation and normalization of N, M and H plus construction of the filter from validated values) and `test_publication` (10; M1.3, publication threshold and baseline tracking, flush). The last three are compiled with the component's own source files (`block_filter.cpp`, `publication.cpp`), the same files the ESP-IDF build compiles; host-tested and target-built, no hardware involved.
+The suite has nine test executables (the ninth is `test_pwm_resources`, M2.1: the shared LEDC pair achievability rule and eight-channel limit, host-tested and target-built only; the eighth is `test_config_store`, 11 tests, M1.6: persistence logic against a fake NVS storage); the earlier seven are: `test_debounce` (10 tests, M1.4) and `test_config` (17 tests, M1.5 plus the shared-PWM schema follow-up, compiled with the real cJSON and the component's own `app_config.cpp`) are the last two; the first five are: `test_smoke` (3 tests), `test_board` (26), `test_block_filter` (11; M1.1), `test_filter_params` (13; M1.2, validation and normalization of N, M and H plus construction of the filter from validated values) and `test_publication` (10; M1.3, publication threshold and baseline tracking, flush). The configuration, PWM-resource and persistence tests compile the component's own sources, the same files the ESP-IDF build compiles; host-tested and target-built, no hardware involved.
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -155,9 +155,30 @@ cd .. && idf.py -p <PORT> flash     # restore the main firmware
 
 Flashing `target_test/` replaces the main application until the main firmware is flashed again. It does not erase the `nvs` partition; the stress build writes only the namespaces `m16_test` and `m16_other` and removes what it created. The opt-in stress variant was built but has never been run on the board; the user accepted the earlier always-on on-device runs as the OQ-025 evidence for the tested partition contents and waived repeating it only to verify the switch (`DECISIONS.md` OQ-025, V-023; `TASKS.md` M1.6, M1.7). Run it again for a new capacity verification or after a change to the NVS layout, the blob limit or the persistence implementation.
 
+## Configuration schema v1
+
+The JSON schema uses one optional shared PWM frequency/resolution pair for all PWM pins. If `pwm` or either setting is absent, that setting defaults independently to 1,000 Hz or 10 bits. Each PWM pin keeps its own name and initial duty (default 0); the duty range is `0` through `2^resolution_bits - 1`. The normalized configuration always writes the effective shared pair once, and old per-pin `frequency_hz` / `resolution_bits` fields are rejected as unknown.
+
+```json
+{
+  "version": 1,
+  "scan_interval_ms": 10,
+  "pwm": {
+    "frequency_hz": 1000,
+    "resolution_bits": 10
+  },
+  "pins": {
+    "D25": {"function": "pwm", "name": "pwm0", "initial_value": 0},
+    "D26": {"function": "pwm", "name": "pwm1", "initial_value": 512}
+  }
+}
+```
+
+The shared frequency/resolution pair is validated once against the ESP32 LEDC 80 MHz APB-clock achievability rule. PWM uses one low-speed timer, with channels assigned in board-table order and a limit of eight PWM pins. Timer setup and channel assignment in the driver remain M2.3 work.
+
 ## Configuration, protocol and commissioning
 
-Specified in `PLAN.md` §3–§6 (MQTT topics, JSON configuration, commissioning, console commands). User-facing documentation will be written as the implementation lands (M3 commissioning, M6 release docs). Currently nothing is implemented or verified.
+MQTT topics, commissioning and console-command documentation remain pending; the JSON configuration schema is documented above and in `PLAN.md` §5 (read-only for agents).
 
 ## Hardware notes
 

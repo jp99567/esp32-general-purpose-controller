@@ -23,11 +23,11 @@
 
 static const char *TAG = "M16";
 
-// 15 ms rounds up to 20; median_length 4 is normalized to 5. The stored text must be the normalized one.
+// 15 ms rounds up to 20; median_length 4 is normalized to 5. Both PWM pins use one shared clock, with independent duties.
 static const char kInput[] =
-    R"({"version":1,"scan_interval_ms":15,"pins":{"D34":{"function":"adc","name":"m16_adc","median_length":4,"average_length":10,"threshold":3},)"
+    R"({"version":1,"scan_interval_ms":15,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D34":{"function":"adc","name":"m16_adc","median_length":4,"average_length":10,"threshold":3},)"
     R"("D18":{"function":"digital_input","name":"m16_in","debounce_scans":3,"pull":"up"},)"
-    R"("D25":{"function":"pwm","name":"m16_pwm","frequency_hz":2000,"resolution_bits":12,"initial_value":100}}})";
+    R"("D25":{"function":"pwm","name":"pwm0","initial_value":0},"D26":{"function":"pwm","name":"pwm1","initial_value":512}}})";
 // A different valid configuration, saved first so that the check-1 save is a real write and not "unchanged".
 static const char kPrime[] = R"({"version":1,"scan_interval_ms":30,"pins":{}})";
 
