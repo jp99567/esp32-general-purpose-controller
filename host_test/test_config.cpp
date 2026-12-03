@@ -369,6 +369,9 @@ static void test_shared_pwm_defaults_normalization_and_independent_initial_dutie
     TEST_ASSERT_EQUAL_STRING(
         R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D25":{"function":"pwm","name":"n","initial_value":0}}})",
         defaults.normalized.c_str());
+    const ParseResult empty_settings = parse(doc(pin("D25", pwm_obj()), "10", "1", "{}"));
+    TEST_ASSERT_TRUE_MESSAGE(empty_settings.ok, empty_settings.error.c_str());
+    TEST_ASSERT_EQUAL_STRING(defaults.normalized.c_str(), empty_settings.normalized.c_str());
 
     const ParseResult frequency_only = parse(doc(two_pwm_pins, "10", "1", R"({"frequency_hz":2000})"));
     TEST_ASSERT_TRUE_MESSAGE(frequency_only.ok, frequency_only.error.c_str());
@@ -392,6 +395,17 @@ static void test_shared_pwm_defaults_normalization_and_independent_initial_dutie
     const std::size_t first_pwm = shared.normalized.find("\"pwm\":{\"frequency_hz\"");
     TEST_ASSERT_TRUE(first_pwm != std::string::npos);
     TEST_ASSERT_TRUE(shared.normalized.find("\"pwm\":{\"frequency_hz\"", first_pwm + 1) == std::string::npos);
+
+    const std::string max_and_default =
+        pin("D25", R"({"function":"pwm","name":"pwm0","initial_value":4095})") + "," +
+        pin("D26", pwm_obj("pwm1"));
+    const ParseResult different_duties = parse(doc(max_and_default, "10", "1", R"({"resolution_bits":12})"));
+    TEST_ASSERT_TRUE_MESSAGE(different_duties.ok, different_duties.error.c_str());
+    TEST_ASSERT_EQUAL_UINT32(4095u, different_duties.config.pins[d25].initial_value);
+    TEST_ASSERT_EQUAL_UINT32(0u, different_duties.config.pins[d26].initial_value);
+    expect_error(doc(pin("D25", R"({"function":"pwm","name":"pwm0","initial_value":4096})") + "," +
+                     pin("D26", pwm_obj("pwm1")), "10", "1", R"({"resolution_bits":12})"),
+                 "initial_value");
 }
 
 static void test_digital_output_initial_value(void)
@@ -432,6 +446,7 @@ static void test_pwm_ranges_and_initial_value_limit(void)
     expect_error(pwm("1000", "-1e10", "0"), "resolution_bits");
     expect_error(pwm("\"1000\"", "10", "0"), "frequency_hz must be a number");
     expect_error(pwm("1000", "null", "0"), "resolution_bits must be a number");
+    expect_error(doc("", "10", "1", R"({"frequency_hz":1000,"resolution_bits":1})"), "cannot be achieved");
 
     // Legacy per-pin clock fields are unknown under schema v1.
     expect_error(doc(pin("D25", R"({"function":"pwm","name":"n","frequency_hz":1000})")), "unknown field 'frequency_hz'");

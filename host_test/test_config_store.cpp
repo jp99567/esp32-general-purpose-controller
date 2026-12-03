@@ -231,6 +231,8 @@ static void test_startup_fallback_preserves_missing_unreadable_and_invalid_store
         {"empty blob", "", Storage::ReadStatus::Ok, "stored configuration is invalid"},
         {"reserved pin", R"({"version":1,"scan_interval_ms":10,"pins":{"D12":{"function":"pwm","name":"x"}}})", Storage::ReadStatus::Ok,
          "D12 is a reserved boot-strapping pin"},
+        {"legacy PWM", R"({"version":1,"scan_interval_ms":10,"pins":{"D25":{"function":"pwm","name":"p","frequency_hz":1000,"resolution_bits":10}}})",
+         Storage::ReadStatus::Ok, "unknown field 'frequency_hz'"},
         {"wrong version", R"({"version":2,"scan_interval_ms":10,"pins":{}})", Storage::ReadStatus::Ok, "unsupported version"},
         {"unreadable", kNormalizedA, Storage::ReadStatus::Error, "could not be read (error 4097)"},
         {"too large", kNormalizedA, Storage::ReadStatus::TooLarge, "larger than 8192 bytes"},

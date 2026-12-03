@@ -176,14 +176,15 @@ Each needs a user answer, or an explicit instruction to adopt the proposed resol
 
 ## 6. Deviations from `PLAN.md`
 
-All user-directed on 2026-11-29; none is implemented yet (each belongs to its scheduled task). `PLAN.md` itself is untouched.
+User-directed deviations are recorded below with their decisions and dates. `PLAN.md` itself is untouched.
 
 1. **`PLAN.md` §2.2 (Required): "one configurable positive sampling interval T" (C-038).** A positive integer request is rounded up to the next 10 ms and the effective interval is stored, so the effective T can differ from the requested value (7 ms becomes 10 ms; 15 ms becomes 20 ms). T stays positive and configurable, but the literal wording is not honored for non-multiples of 10 ms. Consistent with `PLAN.md` §8 ("xTaskDelayUntil where tick resolution permits").
 2. **`PLAN.md` §5 (Default): "exact integer types/ranges" (C-040).** Numbers with fractions or exponents are accepted for integer fields; cJSON truncates them through `valueint` before our range check.
 3. **`PLAN.md` §2.2 (Required) and `AGENTS.md` §5: "reject zero, negative and out-of-range values before narrowing" / "check ranges on the wide type first" (C-040).** The user-directed procedure converts first (cJSON's double → `int` in `valueint`, with truncation and saturation) and range-checks the integer afterwards. For whole-number inputs the result is identical (out-of-range values saturate to `INT_MAX`/`INT_MIN` and fail the range check because every field's range lies strictly inside that interval). At the fractional margins the outcome differs from the literal wording: N = 255.5 reads as 255 and is accepted, M = 65535.5 reads as 65535 and is accepted, a nonnegative field given −0.5 reads as 0 and is accepted. Zero and negative whole values, 0.9 for a field whose minimum is 1, and values beyond the `int` range are still rejected.
 4. **`PLAN.md` §2.1 (Default): "Warn about boot-strapping pins" (C-042).** Stricter than the plan: `D2`, `D5`, `D12` and `D15` are rejected for all functions instead of warned about.
+5. **`PLAN.md` §5 (Default): per-pin PWM fields in the example.** The user reaffirmed C-049 on 2026-12-04: frequency and resolution are shared top-level settings, not per-pin fields. The earlier multi-timer sharing choice (P-026 (5)) is superseded; M2.3 uses one timer. Legacy per-pin PWM fields are rejected, not migrated; an existing blob containing them is preserved and yields the safe empty configuration when revalidated.
 
-No other deviations from the specification.
+No other deviations from the specification are recorded.
 
 **PLAN baseline confirmed (2026-11-29, user):** the user confirms **iteration 8** as the approved PLAN baseline. Sections 2.2 and 2.3 and the M1 gate in §9 are unchanged from iteration 7. §5 follows the confirmed configuration decisions in this file (C-038 to C-048, P-026). The repository `PLAN.md` is byte-identical to its first-commit copy and still reads "iteration 7"; it is left untouched because agents may not edit it. The iteration-8 text itself was not available to the agent, so the confirmation rests on the user's statement, not on a file comparison. Recorded as the clarification requested with M0.9.
 

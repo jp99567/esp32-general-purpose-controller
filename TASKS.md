@@ -397,7 +397,7 @@ Gate (PLAN §9): even N normalized (254→255), 256/0/negative rejected; M=65535
 Gate (PLAN §9): three or more configured ADC channels operate independently; digital debounce follows scan count; PWM and digital outputs match commands and initial settings; unsupported pins/timer conflicts rejected; flush does not disturb filters; no unbounded allocation in scan loop.
 
 ### M2.1 Resource validation and shared timer decision
-- **Status:** Implemented (2026-11-30; host-tested and both target projects built; no hardware PWM test)
+- **Status:** Verified (2026-12-04; host-tested and both target projects built; no hardware PWM test)
 - **Depends:** M0.5, M1.5
 - **Decisions:** C-041, C-045, C-049, P-026, V-020
 - **Acceptance:**
@@ -411,6 +411,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
   - Main firmware: activated-shell `idf.py reconfigure && idf.py build` → exit 0, **0 compiler warning lines**, app image 0x2f540 bytes (193,856 bytes); target SDK checks compiled.
   - Target fixture: activated-shell `cd target_test && idf.py set-target esp32 && idf.py build` → exit 0, **0 compiler warning lines**, image 0x2e100 bytes (188,672 bytes). `target_test/main/main.cpp` contains the shared top-level PWM fixture and two independent duties. Generated `target_test/sdkconfig` confirms `CONFIG_M16_OQ025_STRESS` is not set; the stress routine was not run.
   - **Hardware-verified (evidence level T):** not done. Nothing was flashed; no LEDC hardware behavior or target fixture runtime was exercised. The shared timer setup/channel allocation implementation remains M2.3.
+  - **Follow-up evidence (2026-12-04):** The shared schema, direct 40 MHz guard, channel validation, SDK assertions and updated target fixture were already present in the tracked tree at the start of this follow-up. Reviewed them and added host cases for an empty `pwm` object, independent 12-bit maximum/default duties, invalid shared settings without PWM pins, and preservation/safe fallback for an old stored per-pin PWM configuration. In an activated v6.1.1 shell, `host_test/run.sh -DHOST_TEST_DEMO_FAIL=OFF` → exit 0, 9/9 executables passed; `idf.py build` → exit 0, no compiler warnings, main image 0x2f540 bytes; `cd target_test && idf.py -DM16_OQ025_STRESS=OFF build` → exit 0, no compiler warnings, fixture image 0x2e100 bytes. The generated fixture `sdkconfig` says `# CONFIG_M16_OQ025_STRESS is not set`. Evidence level **H**; no flashing, fixture execution, stress test, or PWM hardware verification. M2.2 and M2.3 remain pending.
 
 
 ### M2.2 Digital input and output drivers
@@ -495,7 +496,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 ### M2.9 M2 gate review
 - **Status:** Pending
 - **Depends:** M2.1–M2.8
-- **Acceptance:** Every M2 gate item shown with target evidence; unsupported pin/timer-conflict rejections demonstrated; no unbounded allocation in the scan loop justified by code review plus a heap-stability observation.
+- **Acceptance:** Every M2 gate item shown with target evidence; unsupported pins, invalid shared PWM settings and excess PWM channels rejected (C-049 replaces multi-timer conflict checks); no unbounded allocation in the scan loop justified by code review plus a heap-stability observation.
 - **Verify at:** T
 - **Evidence:** —
 

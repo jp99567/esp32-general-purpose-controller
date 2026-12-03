@@ -176,9 +176,11 @@ The JSON schema uses one optional shared PWM frequency/resolution pair for all P
 
 The shared frequency/resolution pair is validated once against the ESP32 LEDC 80 MHz APB-clock achievability rule. PWM uses one low-speed timer, with channels assigned in board-table order and a limit of eight PWM pins. Timer setup and channel assignment in the driver remain M2.3 work.
 
+Configurations stored with the old per-pin PWM fields are not migrated: revalidation rejects them, and the configuration store uses the safe empty configuration while preserving the stored blob. Startup integration remains pending in M2.7.
+
 ## Configuration, protocol and commissioning
 
-MQTT topics, commissioning and console-command documentation remain pending; the JSON configuration schema is documented above and in `PLAN.md` §5 (read-only for agents).
+MQTT topics, commissioning and console-command documentation remain pending; the current JSON schema is above. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
 
 ## Hardware notes
 
