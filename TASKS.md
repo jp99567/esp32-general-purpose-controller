@@ -415,7 +415,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 
 
 ### M2.2 Digital input and output drivers
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; hardware verification pending)
 - **Depends:** M2.1
 - **Decisions:** C-042, C-044
 - **Acceptance:**
@@ -424,10 +424,10 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
   - On target: input reads a known level; output drives its initial value (T).
   - On target: `D4` (GPIO4) works as a digital input and as a digital output on this dev board, with clean boots across resets: the dev-board wiring check required by C-042 (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** GPIO API, source and v6.1.1 docs reviewed (V-025). `Digital` initializes validated board-indexed inputs/outputs, preloads each output latch and propagates errors; debounce remains separate. Initialization is single-owner and may leave partial hardware setup on error; callers must stop rather than continue or retry. Startup/network ordering is pending M2.7. **H:** activated shell `host_test/run.sh -DHOST_TEST_DEMO_FAIL=OFF` passed 10/10 executables, including driver-boundary fake checks of pulls, initial levels, pin rejection, reads/writes and injected setup errors. `idf.py reconfigure build` passed, compiling `digital.cpp`; app image 0x2f540 bytes (driver not yet linked by application). **T:** not run; known-level input, both output levels and D4/reset checks pending. Nothing flashed. The combined bench procedure and its missing harness prerequisite are in README.
 
 ### M2.3 PWM outputs (LEDC)
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; hardware verification pending)
 - **Depends:** M2.1
 - **Decisions:** C-045, C-042, C-049
 - **Acceptance:**
@@ -435,7 +435,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
   - On target: measured/observed output matches commanded duty at the default and at least one non-default frequency/resolution (T); measurement method recorded.
   - On target: `D4` (GPIO4) as a PWM output on this dev board, with clean boots across resets (dev-board wiring check, C-042) (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** v6.1.1 LEDC headers, source and documentation reviewed (V-024, V-026); one exclusive low-speed timer 0, board-order channels, statically allocated mutex around duty set/update, no fade service. Initialization is one-shot before concurrent use and may leave partial hardware setup on error. **H:** activated shell `host_test/run.sh -DHOST_TEST_DEMO_FAIL=OFF` passed 11/11 executables; fake-boundary PWM tests cover timer, APB clock, channel order, initial and updated duties, eight/nine pins, invalid pair/pin/duty and SDK errors. `idf.py build` passed and compiled `pwm.cpp`; app image 0x2f540 bytes (driver not yet linked by application). **T:** not run; default/non-default measurements and D4/reset checks pending. Nothing flashed. The combined bench procedure and its missing harness prerequisite are in README.
 
 ### M2.4 ADC1 oneshot sampling
 - **Status:** Pending

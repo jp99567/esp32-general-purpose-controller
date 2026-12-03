@@ -2,7 +2,7 @@
 
 Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin development board): digital inputs, digital outputs, PWM outputs and filtered ADC inputs, with MQTT as the remote interface and a minimal local console for commissioning. Local I/O keeps running independently of network connectivity.
 
-Status: **early bring-up.** The configuration schema, validation/normalization, NVS persistence logic and static board definition exist; hardware I/O and networking remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
+Status: **early bring-up.** Configuration, persistence, board mapping, digital GPIO and PWM driver code exist; startup integration, hardware verification and networking remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
 ## Development environment
 
@@ -85,7 +85,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite has nine test executables (the ninth is `test_pwm_resources`, M2.1: the shared LEDC pair achievability rule and eight-channel limit, host-tested and target-built only; the eighth is `test_config_store`, 11 tests, M1.6: persistence logic against a fake NVS storage); the earlier seven are: `test_debounce` (10 tests, M1.4) and `test_config` (17 tests, M1.5 plus the shared-PWM schema follow-up, compiled with the real cJSON and the component's own `app_config.cpp`) are the last two; the first five are: `test_smoke` (3 tests), `test_board` (26), `test_block_filter` (11; M1.1), `test_filter_params` (13; M1.2, validation and normalization of N, M and H plus construction of the filter from validated values) and `test_publication` (10; M1.3, publication threshold and baseline tracking, flush). The configuration, PWM-resource and persistence tests compile the component's own sources, the same files the ESP-IDF build compiles; host-tested and target-built, no hardware involved.
+The suite has 11 test executables: `test_smoke`, `test_board`, `test_block_filter`, `test_filter_params`, `test_publication`, `test_debounce`, `test_config`, `test_config_store`, `test_pwm_resources`, `test_digital_driver` and `test_pwm_driver`. The driver tests compile the actual driver sources against fake SDK boundaries; they do not demonstrate hardware behavior. The configuration, PWM-resource and persistence tests also compile the component's own sources. The full suite passed in M2.3 (2026-12-04).
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -174,9 +174,25 @@ The JSON schema uses one optional shared PWM frequency/resolution pair for all P
 }
 ```
 
-The shared frequency/resolution pair is validated once against the ESP32 LEDC 80 MHz APB-clock achievability rule. PWM uses one low-speed timer, with channels assigned in board-table order and a limit of eight PWM pins. Timer setup and channel assignment in the driver remain M2.3 work.
+The shared frequency/resolution pair is validated once against the ESP32 LEDC 80 MHz APB-clock achievability rule. The M2.3 driver uses one low-speed timer, with channels assigned in board-table order and a limit of eight PWM pins; it has been host-tested and target-built, not hardware-verified.
 
 Configurations stored with the old per-pin PWM fields are not migrated: revalidation rejects them, and the configuration store uses the safe empty configuration while preserving the stored blob. Startup integration remains pending in M2.7.
+
+## M2.2/M2.3 GPIO and PWM bench procedure — pending
+
+**Prerequisite:** the current main firmware does not initialize these drivers, and `target_test/` is the NVS fixture, not an I/O harness. Before this procedure can be executed, a separate test harness or M2.7 integration must load each configuration below, call `Digital::initialize` and `Pwm::initialize` once, report all errors, read inputs through `Digital::read`, and support `Pwm::write` by board-table index. Stop on any initialization error; it may leave partially configured pins. Keep the driver instances alive and give the PWM driver exclusive ownership of its timer and channels. This harness is not provided or verified yet. Flashing requires separate authorization; do not erase flash. Record the firmware/harness revision, board, wiring, instrument, actual measurements and any driver errors for every case.
+
+Use a 3.3 V-compatible scope or logic analyzer and a high-impedance voltmeter with their grounds connected to board GND. Inspect the board wiring first, especially D4; do not connect an unknown circuit or drive a pin already driven by another source. Keep outputs unloaded except for probes. Power off when changing connections or configurations. For inputs use a known 3.3 V or GND level through a suitable resistor (e.g. 10 kΩ); never apply 5 V or tie an output to a supply. For startup/reset observations trigger the scope on reset and also inspect the steady state after initialization: the GPIO latch preload does not guarantee a level during boot. A clean boot means the harness reaches its ready indication without reset loops or errors.
+
+Each configuration below has `version: 1`, `scan_interval_ms: 10`, and the listed `pins`; omit `pwm` for the default pair. Run cases separately, rebooting after each configuration change:
+
+1. **Digital input:** `D18` as `{"function":"digital_input","name":"in","debounce_scans":1,"pull":"none"}`. With the pin connected through the resistor to GND, `read` must report 0; power off, move it to 3V3, reboot and expect 1. Repeat with `D4` substituted for `D18`, checking a clean boot and both readings after each reset.
+2. **Digital output:** `D19` as `{"function":"digital_output","name":"out","initial_value":0}`. Probe D19 and reset; after ready it must be low. Repeat in a separate configuration with `initial_value: 1`, expecting high. Repeat both configurations on `D4`, checking clean boots and output levels across resets. Report any boot-time transitions separately; do not assume preload controls the entire reset interval.
+3. **PWM default:** `D25` as `{"function":"pwm","name":"p0","initial_value":256}` and `D26` as `{"function":"pwm","name":"p1","initial_value":512}`. After ready, measure both: approximately 1 kHz, 25% and 50% respectively. Write 768 to D25 and expect 75% without changing D26; 1024 must be rejected. Reset and verify both initial duties return.
+4. **PWM non-default:** use the same pins with top-level `pwm: {"frequency_hz":2000,"resolution_bits":12}` and initial duties 1024 and 2048. Measure approximately 2 kHz, 25% and 50%; write 3072 to D25 and expect 75% without changing D26; 4096 must be rejected. Reset and verify both initial duties return.
+5. **D4 PWM/reset:** in a separate configuration use D4 alone as `{"function":"pwm","name":"p4","initial_value":512}` with the default pair. Measure approximately 1 kHz and 50%, then reset and confirm a clean boot and the same output. Do not retain input wiring when D4 is an output.
+
+These are pending hardware checks, not observations. Scope duty is high-time divided by period; allow for instrument accuracy and LEDC timer quantization, and record actual values. Network-start ordering is a separate M2.7 integration check.
 
 ## Configuration, protocol and commissioning
 
