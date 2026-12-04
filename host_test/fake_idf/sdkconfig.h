@@ -1,0 +1,4 @@
+#pragma once
+#ifndef CONFIG_ESP_MAIN_TASK_STACK_SIZE
+#define CONFIG_ESP_MAIN_TASK_STACK_SIZE 16384
+#endif

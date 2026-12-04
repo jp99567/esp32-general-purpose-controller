@@ -1,0 +1,5 @@
+menu "Acquisition diagnostics"
+    config M2_BENCH_DIAGNOSTICS
+        bool "Enable M2 acquisition bench instrumentation"
+        default n
+endmenu

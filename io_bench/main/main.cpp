@@ -5,6 +5,7 @@
 #include "adc.hpp"
 #include "cases.hpp"
 #include "digital.hpp"
+#include "diagnostics.hpp"
 #include "driver/uart.h"
 #include "pwm.hpp"
 
@@ -45,10 +46,14 @@ extern "C" void app_main()
     if (!check("UART initialization", uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0))) return;
     std::printf("BENCH Select one case (single key; reset to choose again):\n");
     for (const auto &item : bench::kCases) std::printf("  %c: %s\n", item.key, item.description);
+    std::printf("  k: acquisition diagnostics\n  t: configuration validation\n  v/w: overwrite app config (confirmation required)\n  q: check invalid app config preserved\n");
     const bench::Case *selected = nullptr;
     while (!selected) {
         char key;
         if (!read_key(key)) return;
+        if (key == 'k') { bench::run_acquisition(); return; }
+        if (key == 't') { bench::run_validation(); return; }
+        if (key == 'v' || key == 'w' || key == 'q') { bench::run_storage(key); return; }
         selected = bench::find_case(key);
         if (!selected && key != '\r' && key != '\n') std::printf("BENCH unknown case: %c\n", key);
     }

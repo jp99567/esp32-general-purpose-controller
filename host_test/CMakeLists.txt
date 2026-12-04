@@ -72,6 +72,29 @@ target_compile_options(test_debounce PRIVATE -O2)
 
 # Configuration schema (M1.5): app_config.cpp with the real cJSON, the board table and the filter/debounce validators.
 set(APP_CONFIG_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/app_config)
+set(ACQUISITION_DIR ${CMAKE_CURRENT_LIST_DIR}/../components/acquisition)
+add_host_test(test_acquisition_core test_acquisition_core.cpp ${ACQUISITION_DIR}/acquisition_core.cpp
+              ${BLOCK_FILTER_DIR}/block_filter.cpp ${DEBOUNCE_DIR}/debounce.cpp)
+target_include_directories(test_acquisition_core PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf ${ACQUISITION_DIR}/include ${APP_CONFIG_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+add_host_test(test_acquisition_runtime test_acquisition_runtime.cpp ${ACQUISITION_DIR}/acquisition.cpp
+              ${ACQUISITION_DIR}/acquisition_core.cpp ${BLOCK_FILTER_DIR}/block_filter.cpp ${DEBOUNCE_DIR}/debounce.cpp)
+target_include_directories(test_acquisition_runtime PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf ${ACQUISITION_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include ${APP_CONFIG_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+add_host_test(test_io_manager test_io_manager.cpp ${ACQUISITION_DIR}/io_manager.cpp)
+target_include_directories(test_io_manager PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf ${ACQUISITION_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include ${APP_CONFIG_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+add_host_test(test_startup test_startup.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/main.cpp)
+target_include_directories(test_startup PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf ${ACQUISITION_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include
+                           ${APP_CONFIG_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
+                           ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+add_test(NAME test_startup_invalid COMMAND test_startup invalid)
+add_test(NAME test_startup_nvs_error COMMAND test_startup nvs_error)
+add_test(NAME test_startup_driver_error COMMAND test_startup driver_error)
+
 add_host_test(test_config test_config.cpp ${APP_CONFIG_DIR}/app_config.cpp)
 target_include_directories(test_config PRIVATE ${APP_CONFIG_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
                            ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
@@ -125,6 +148,22 @@ add_test(NAME test_io_bench_init_error COMMAND test_io_bench_runtime error)
 add_test(NAME test_io_bench_gpio_init_error COMMAND test_io_bench_runtime gpioerror)
 add_test(NAME test_io_bench_adc COMMAND test_io_bench_runtime adc)
 add_test(NAME test_io_bench_adc_init_error COMMAND test_io_bench_runtime adcerror)
+add_host_test(test_bench_diagnostics test_bench_diagnostics.cpp ${CMAKE_CURRENT_LIST_DIR}/../io_bench/main/diagnostics.cpp
+              ${APP_CONFIG_DIR}/app_config.cpp)
+target_compile_definitions(test_bench_diagnostics PRIVATE CONFIG_M2_BENCH_DIAGNOSTICS=1)
+target_include_directories(test_bench_diagnostics PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf
+                           ${CMAKE_CURRENT_LIST_DIR}/../io_bench/main ${ACQUISITION_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include
+                           ${APP_CONFIG_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
+                           ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
+target_link_libraries(test_bench_diagnostics PRIVATE cjson)
+add_test(NAME test_bench_storage_cancel COMMAND test_bench_diagnostics cancel)
+add_test(NAME test_bench_storage_valid COMMAND test_bench_diagnostics valid)
+add_test(NAME test_bench_storage_invalid COMMAND test_bench_diagnostics invalid)
+add_test(NAME test_bench_storage_preserved COMMAND test_bench_diagnostics preserved)
+add_test(NAME test_bench_validation COMMAND test_bench_diagnostics validation)
+set_tests_properties(test_bench_storage_preserved PROPERTIES PASS_REGULAR_EXPRESSION "BENCH invalid bytes preserved")
+set_tests_properties(test_bench_validation PROPERTIES PASS_REGULAR_EXPRESSION "BENCH VALIDATION PASS" FAIL_REGULAR_EXPRESSION "BENCH VALIDATION.*FAIL")
 set_tests_properties(test_io_bench_runtime PROPERTIES PASS_REGULAR_EXPRESSION "BENCH INPUT D4 = 1")
 set_tests_properties(test_io_bench_pwm_default PROPERTIES PASS_REGULAR_EXPRESSION "BENCH PWM D25 duty 1024 rejected: ESP_ERR_INVALID_ARG")
 set_tests_properties(test_io_bench_pwm_nondefault PROPERTIES PASS_REGULAR_EXPRESSION "BENCH PWM D25 duty 4096 rejected: ESP_ERR_INVALID_ARG")

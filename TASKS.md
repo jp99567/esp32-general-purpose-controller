@@ -459,7 +459,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 - **Evidence (2026-12-04):** **R:** v6.1.1 ADC headers, oneshot documentation and source reviewed; ESP32 datasheet ranges documented (V-028). The driver logs no read errors; rate-limiting repeated error reports belongs to M2.5, which is not yet implemented. **H:** activated shell `host_test/run.sh` passed 20/20 CTest entries (after correcting an initial test compilation error); `idf.py build`, `idf.py -C io_bench build`, and `idf.py -C target_test -DM16_OQ025_STRESS=OFF build` passed. Tests cover schema defaults/round trips/rejections, four SDK mappings, independent channels and error propagation against fakes, plus bench case and initialization error flows. **T:** no flash or hardware checks; README case `j` is prepared for three known input levels. Production startup and NVS fixture source unchanged; OQ-025 stress remains off.
 
 ### M2.5 Periodic acquisition task
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M1.1, M1.3, M1.4, M2.2, M2.4
 - **Decisions:** C-005, C-038 (OQ-004 resolved)
 - **Acceptance:**
@@ -470,10 +470,10 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
   - On target: three or more ADC channels with different N/M operate independently; debounce follows scan count (T).
   - On target: a deliberately injected delay longer than one scan period (test method recorded) produces counted overrun(s) and no burst of back-to-back scans (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** FreeRTOS v6.1.1 delay, tick type, unpinned task and locking semantics reviewed (V-030). One task owns the filters/debouncers; bounded snapshots use a short spinlock. Read errors are counted without logging in the scan path; reporting is wired at startup in M2.7. **H:** `host_test/run.sh` passed 21/21; `idf.py reconfigure build` passed and compiled acquisition. Host tests exercise independent filter/debounce state, partial blocks, invalid setup and elapsed slot arithmetic including wrap. **T:** not run; independent channels, debounce, delay injection and timing remain pending.
 
 ### M2.6 Output command and input flush interfaces (internal)
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M2.2, M2.3, M2.5
 - **Decisions:** C-006, C-008
 - **Acceptance:**
@@ -481,33 +481,44 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
   - Internal flush returns latest ADC/debounced digital values without resetting filters and excludes outputs (called directly, not through a text parser).
   - On target: repeated identical commands harmless; flush during acquisition leaves filter results unchanged (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** manager validates configured output type and range before a static mutex serializes driver writes; no network or flash operations occur under it. Flush copies the input-only acquisition snapshot without touching filter state. **H:** `host_test/run.sh` passed 22/22, including repeated writes, range/type rejection, error propagation, output exclusion and partial-filter checks; `idf.py build` passed. **T:** repeated physical writes and flush while acquiring remain pending.
 
 ### M2.7 Application bootstrap: stored config to active I/O
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M1.6, M2.5, M2.6
 - **Acceptance:**
   - Startup order: NVS, console, load/validate stored config (empty safe fallback), apply initial outputs, start acquisition; I/O runs with no network code present yet.
   - Invalid or missing stored config produces a logged warning/error and an empty active configuration without erasing storage.
   - On target: reboot with a stored valid config activates it; with corrupted stored data, device boots with empty config (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** startup initializes NVS without erase, starts the console, loads or falls back to empty, initializes the drivers and only then starts acquisition; errors stop startup while the console remains available. Input read errors are aggregated and reported outside acquisition at most once per 10 seconds. Main stack defaults to 16 KiB in view of V-023; acquisition uses 4 KiB, both pending measurement. **H:** `host_test/run.sh` passed 27/27; fake-boundary startup tests exercise valid, invalid, NVS failure and driver failure ordering, and the actual acquisition task is tested with a failed ADC read. `idf.py build` passed; application binary 0x3fb90 bytes. One parallel build invocation exited 1 without output during activation; a standalone rerun passed. **T:** no flash; stored valid/invalid startup, console coexistence and stack margin remain pending.
 
 ### M2.8 Timing and memory measurement
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; instrumentation/procedure prepared, hardware measurements pending)
 - **Depends:** M2.5
 - **Acceptance:**
   - Timing is measured on the target **before** any change to the scan task's core affinity is considered; the task stays unpinned unless the recorded measurements justify otherwise (C-038). Measured jitter is reported against the 10 ms tick granularity.
   - Scan period jitter, overrun count, free heap before/after configuration, task stack high-water marks, and firmware size are measured on the target with the method stated; only measured numbers are recorded; limitations noted (no hard real-time claim).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** measurement APIs and byte units reviewed (V-031); fixture-only scan timing and one-shot overrun injection are disabled in production. **H:** `host_test/run.sh` passed 33/33 including fixture diagnostics, validation and storage confirmation, and `idf.py build && idf.py -C io_bench build` passed; production image `0x3fcb0` bytes, fixture image `0x3a710` bytes (build sizes, not target observations). README gives the measurement and safety procedure. **T:** no flash or measurements: jitter, overrun behavior, heap stability, main/acquisition stack margins and runtime firmware observations remain pending. The 16 KiB main and 4 KiB acquisition stacks remain provisional.
 
 ### M2.9 M2 gate review
-- **Status:** Pending
+- **Status:** Pending (reviewed 2026-12-04; target evidence pending)
 - **Depends:** M2.1–M2.8
 - **Acceptance:** Every M2 gate item shown with target evidence; unsupported pins, invalid shared PWM settings and excess PWM channels rejected (C-049 replaces multi-timer conflict checks); no unbounded allocation in the scan loop justified by code review plus a heap-stability observation.
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R/H only; gate not passed.** `host_test/run.sh` passed 33/33 and both production and instrumented fixture built. No hardware evidence is available for this review. `README.md` gives the combined sequence and required records.
+
+| Gate criterion | Existing evidence | Specific pending target check |
+|---|---|---|
+| At least three independent ADC channels | H: filter/core tests and fixture case `k` with N/M 1/1, 3/2, 5/3 | `j` known levels, then `k` independently vary D32/D33/D34 and record samples/results |
+| Digital debounce follows scan count | H: debounce and acquisition runtime tests | `k`: known D18 levels and transitions with K=2; correlate readings with scans |
+| PWM and digital outputs match initial values and commands; D4 reset behavior | H: driver and manager boundary tests; PWM resource validation | Cases `c`–`i`, `k` repeated output writes and production valid-startup D19, with instruments/reset |
+| Unsupported pins, invalid shared PWM pairs and channel excess rejected (C-049) | H: board/config/PWM resource tests; target-built SDK checks | Fixture key `t`: record all validation PASS lines on the target |
+| Flush excludes outputs and does not disturb partial filters | H: core partial-block and manager snapshot tests | `k`: repeated `f`, compare independent samples/results and input mask |
+| No unbounded acquisition-loop allocation | R: preallocated filter/debounce state and bounded snapshot; no allocation, flash, network or routine log in loop | `k`: heap before/after and sustained observations; record test duration |
+| Overruns, jitter, heap, stack and image size | H: wrap/skip and failed-read tests; compiled image size | `k`: baseline and injected delay metrics, heap and acquisition stack; production startup log for main stack; record actual values and limitations |
+| Stored valid/invalid startup and recovery console | H: configuration-store tests and mocked startup ordering | With separately approved blob replacement and flashing: `v`, production boot, `w`, production boot, `q` preservation check |
 
 ---
 

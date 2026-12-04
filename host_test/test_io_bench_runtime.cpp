@@ -8,6 +8,11 @@
 #include <cstring>
 
 extern "C" void app_main();
+namespace bench {
+void run_acquisition() {}
+void run_storage(char) {}
+void run_validation() {}
+}
 
 namespace {
 const char *script;
