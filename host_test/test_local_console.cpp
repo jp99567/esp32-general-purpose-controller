@@ -17,6 +17,7 @@
 
 namespace {
 struct End {};
+struct Restart {};
 TaskFunction_t task_fn;
 std::map<std::string, esp_console_cmd_func_t> commands;
 std::string stored, pending, input;
@@ -24,6 +25,9 @@ size_t offset;
 std::vector<uart_event_t> events;
 size_t event_offset;
 int writes;
+int resets;
+int restarts;
+esp_err_t reset_result;
 std::string logs;
 }
 
@@ -38,7 +42,11 @@ void fake_log(const char *, const char *format, ...)
     logs += '\n';
 }
 const char *wifi_status() { return "test"; }
-namespace wifi_lifecycle { const char *status() { return wifi_status(); } }
+namespace wifi_lifecycle {
+const char *status() { return wifi_status(); }
+esp_err_t reset_credentials() { ++resets; return reset_result; }
+}
+const char *esp_err_to_name(esp_err_t) { return "TEST_ERROR"; }
 config_store::NvsStorage::~NvsStorage() {}
 config_store::Storage::ReadResult config_store::NvsStorage::read(std::string &out, size_t max)
 {
@@ -86,7 +94,7 @@ int xTaskCreate(TaskFunction_t fn, const char *, uint32_t, void *, unsigned, Tas
 void vTaskDelay(TickType_t) {}
 TickType_t xTaskGetTickCount() { return 100; }
 void vTaskDelete(TaskHandle_t) {}
-[[noreturn]] void esp_restart() { std::abort(); }
+[[noreturn]] void esp_restart() { ++restarts; throw Restart{}; }
 extern "C" void setUp() {}
 extern "C" void tearDown() {}
 
@@ -106,7 +114,7 @@ static std::string run_line(const std::string &text, bool overflow = false)
     int saved = dup(STDOUT_FILENO);
     fflush(stdout);
     dup2(fileno(capture), STDOUT_FILENO);
-    try { task_fn(nullptr); } catch (const End &) {}
+    try { task_fn(nullptr); } catch (const End &) {} catch (const Restart &) {}
     fflush(stdout);
     dup2(saved, STDOUT_FILENO);
     close(saved);
@@ -150,10 +158,43 @@ static void test_commands_and_input_boundaries()
     TEST_ASSERT_EQUAL_INT(1, writes);
 }
 
+static void test_provisioning_command_redaction()
+{
+    const std::string credential(32, '1');
+    const std::string verifier(768, '2');
+    const auto result = run_line("prov_set " + credential + verifier + "\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(result.c_str(), "OK reboot required"));
+    TEST_ASSERT_NULL(std::strstr(result.c_str(), credential.c_str()));
+    TEST_ASSERT_NULL(std::strstr(logs.c_str(), credential.c_str()));
+    const int before = writes;
+    const auto invalid = run_line("prov_set 1234\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(invalid.c_str(), "ERROR"));
+    TEST_ASSERT_EQUAL_INT(before, writes);
+}
+
+static void test_wifi_reset()
+{
+    reset_result = ESP_ERR_INVALID_STATE;
+    auto invalid = run_line("wifi_reset unexpected\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(invalid.c_str(), "ERROR invalid arguments"));
+    TEST_ASSERT_EQUAL_INT(0, resets);
+    auto error = run_line("wifi_reset\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(error.c_str(), "ERROR Wi-Fi reset failed: TEST_ERROR"));
+    TEST_ASSERT_EQUAL_INT(1, resets);
+    TEST_ASSERT_EQUAL_INT(0, restarts);
+    reset_result = ESP_OK;
+    auto success = run_line("wifi_reset\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(success.c_str(), "OK rebooting"));
+    TEST_ASSERT_EQUAL_INT(2, resets);
+    TEST_ASSERT_EQUAL_INT(1, restarts);
+}
+
 int main()
 {
     UNITY_BEGIN();
     TEST_ASSERT_EQUAL_INT(ESP_OK, local_console::start());
     RUN_TEST(test_commands_and_input_boundaries);
+    RUN_TEST(test_provisioning_command_redaction);
+    RUN_TEST(test_wifi_reset);
     return UNITY_END();
 }

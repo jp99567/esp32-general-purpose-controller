@@ -81,13 +81,15 @@ static void test_fixture_flow(void)
     else if (std::strcmp(scenario, "default") == 0) script = "?gux";
     else if (std::strcmp(scenario, "nondefault") == 0) script = "?hux";
     else if (std::strcmp(scenario, "adc") == 0) script = "?jr";
+    else if (std::strcmp(scenario, "divider") == 0) script = "?lr";
     else if (std::strcmp(scenario, "adcerror") == 0) { script = "?jr"; fail_adc = true; }
     else { script = "?gux"; fail_timer = true; }
     app_main();
     TEST_ASSERT_FALSE(before_selection);
-    if (std::strcmp(scenario, "adc") == 0 || fail_adc) {
-        TEST_ASSERT_EQUAL_INT(fail_adc ? 0 : 3, adc_configs);
-        TEST_ASSERT_EQUAL_INT(fail_adc ? 0 : 3, adc_reads);
+    if (std::strcmp(scenario, "adc") == 0 || std::strcmp(scenario, "divider") == 0 || fail_adc) {
+        const int expected = fail_adc ? 0 : std::strcmp(scenario, "divider") == 0 ? 1 : 3;
+        TEST_ASSERT_EQUAL_INT(expected, adc_configs);
+        TEST_ASSERT_EQUAL_INT(expected, adc_reads);
         if (fail_adc) TEST_ASSERT_EQUAL_CHAR('r', *script);
     } else if (std::strcmp(scenario, "input") == 0 || fail_gpio) {
         TEST_ASSERT_EQUAL_INT(1, gpio_configs);

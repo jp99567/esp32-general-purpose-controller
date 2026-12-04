@@ -32,7 +32,7 @@ extern "C" void tearDown(void) {}
 
 static void test_cases_are_valid_and_isolated(void)
 {
-    TEST_ASSERT_EQUAL_UINT32(sizeof(expected) / sizeof(expected[0]) + 1, sizeof(bench::kCases) / sizeof(bench::kCases[0]));
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expected) / sizeof(expected[0]) + 2, sizeof(bench::kCases) / sizeof(bench::kCases[0]));
     TEST_ASSERT_NULL(bench::find_case('?'));
     for (const auto &want : expected) {
         const auto *item = bench::find_case(want.key);
@@ -76,6 +76,11 @@ static void test_cases_are_valid_and_isolated(void)
     TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db0), static_cast<int>(parsed.config.pins[index("D32")].attenuation));
     TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db6), static_cast<int>(parsed.config.pins[index("D33")].attenuation));
     TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db12), static_cast<int>(parsed.config.pins[index("D34")].attenuation));
+    const auto divider = app_config::parse(bench::find_case('l')->json);
+    TEST_ASSERT_TRUE_MESSAGE(divider.ok, divider.error.c_str());
+    TEST_ASSERT_EQUAL_UINT32(1, divider.config.pins[index("D19")].initial_value);
+    TEST_ASSERT_EQUAL_UINT32(0, divider.config.pins[index("D23")].initial_value);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(board::Function::Adc), static_cast<int>(divider.config.pins[index("D34")].function));
 }
 
 int main(void)

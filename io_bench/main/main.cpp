@@ -76,7 +76,7 @@ extern "C" void app_main()
     if (!check("ADC initialization", adc.initialize(parsed.config))) return;
     std::printf("BENCH READY %c: %s\n", selected->key, selected->description);
     if (selected->input) std::printf("BENCH press r to read %s (raw GPIO level)\n", selected->input);
-    if (selected->adc) std::printf("BENCH press r to read ADC D32 D33 D34 (raw 12-bit)\n");
+    if (selected->adc) std::printf("BENCH press r to read configured ADC inputs (raw 12-bit)\n");
     if (selected->pwm) {
         std::printf("BENCH press u for %s duty %u; x attempts rejected duty %u\n",
                     selected->pwm, static_cast<unsigned>(selected->update), static_cast<unsigned>(selected->invalid));
@@ -86,6 +86,9 @@ extern "C" void app_main()
         if (!read_key(key)) return;
         if (key == 'r' && selected->adc) {
             for (const char *label : {"D32", "D33", "D34"}) {
+                const auto found = board::lookup(label);
+                const auto pos = static_cast<std::size_t>(found.pin - board::kPins);
+                if (!parsed.config.pins[pos].used || parsed.config.pins[pos].function != board::Function::Adc) continue;
                 std::size_t index = 0;
                 if (!pin_index(label, board::Function::Adc, parsed.config, index)) {
                     std::printf("BENCH ERROR ADC case pin mismatch; stop\n");

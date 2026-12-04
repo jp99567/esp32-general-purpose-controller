@@ -538,7 +538,7 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Evidence (2026-12-04):** **Reviewed:** STA netif uses the SDK DHCP defaults; reconnect is independent of acquisition and does not change outputs. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh`, 35/35 CTest entries passed, including backoff/reset and startup with network initialization failure. These tests do not exercise actual Wi-Fi events. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed; firmware size `0xd5720` bytes. **Hardware-verified:** not run; AP loss/recovery, DHCP and continued console/I/O remain pending. No flashing authorized.
 
 ### M3.2 Native provisioning (SoftAP)
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M3.1, M0.3
 - **Decisions:** C-021, OQ-002, OQ-003, V-003, V-004
 - **Acceptance:**
@@ -546,7 +546,8 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
   - Unprovisioned device starts SoftAP provisioning with the agreed security scheme and per-device secret; provisioned device skips provisioning; credentials persist across reboot and never appear in logs.
   - Existing Espressif client (as decided in OQ-003) successfully provisions an erased device (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** component 1.4.0 manager and SoftAP source/header, IDF v6.1.1 provisioning docs, Security 2 and Kconfig; security parameters stay valid for the service lifetime, provisioning owns connection attempts, and SDK debug logs can expose secrets. Omitted credentials and verifier leave console/I/O active. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` passed 39/39; credential bounds, invalid input, storage failures, console redaction and installer generation/transfer with fake serial covered. Group constant matched the pinned client's 3072-bit group in a Python check. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed, binary `0xf3910` bytes. **Hardware-verified:** not run; verifier installation, commissioning, persistence, failed-auth recovery and log inspection pending. Client dependencies `protobuf` etc. are missing; installation requires approval.
+- **Review follow-up (2026-12-04):** The installer now aborts if Python cannot provide hidden input instead of falling back to echo. `. ~/.espressif/tools/activate_idf_v6.1.1.sh && PYTHONDONTWRITEBYTECODE=1 host_test/run.sh` passed 40/40 including this case; `idf.py build` passed with binary `0xf3cd0`. No hardware evidence.
 
 ### M3.3 Local console commands and MQTT settings storage
 - **Status:** Implemented (2026-12-04; target checks pending)
@@ -563,13 +564,13 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Follow-up evidence (2026-12-04):** URI authority/port validation was tightened after the initial build. Re-ran `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` (37/37 passed) and `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` (passed; binary `0xd1590` bytes). Hardware checks remain pending.
 
 ### M3.4 Wi-Fi reset and reprovisioning
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M3.2, M3.3
 - **Acceptance:**
   - Console `wifi_reset` clears SDK-managed Wi-Fi credentials (verified API) and reboots into provisioning; it does not touch MQTT or I/O configuration.
   - On target: reset then reprovision works (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** pinned manager's `network_prov_mgr_reset_wifi_provisioning()` calls `esp_wifi_restore()`, whose v6.1.1 header documents restoring persistent Wi-Fi settings; no application namespace is passed. Reset is serialized with the retry worker, refused during active provisioning, and errors do not reboot. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` passed 39/39; console tests exercise argument rejection, reset failure without reboot and success with reboot via fakes. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed, binary `0xf3cd0` bytes. **Hardware-verified:** not run; preservation and reprovisioning after an authorized reset remain pending.
 
 ### M3.5 Logging conventions and secret hygiene
 - **Status:** Implemented (2026-12-04; target checks pending)
@@ -583,18 +584,36 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Follow-up evidence (2026-12-04):** after the M3.3 URI validation adjustment, the full host suite again passed 37/37 and `idf.py build` passed with binary `0xd1590` bytes; target checks remain pending.
 
 ### M3.6 Commissioning and recovery documentation
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target procedure pending)
 - **Depends:** M3.2–M3.4
 - **Acceptance:** `README.md` documents erase → flash → provision → console MQTT setup → reboot, plus recovery (Wi-Fi reset, NVS erase); each documented step was executed as written on target.
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** README documents verifier installation, Security 2 commissioning, MQTT setup, reboot, authorized Wi-Fi reset, NVS erase warning and recovery; the M3 sequence distinguishes the optional divider smoke test from M2.9. Production does not expose acquisition snapshots while Wi-Fi runs, so continuous input sampling during AP loss is not yet observable; the M3 gate remains open. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` passed 40/40, including the added divider case. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` and `(cd io_bench && idf.py build)` passed. **Hardware-verified:** none; all commissioning, recovery and smoke-test instructions await separately authorized target execution.
 
 ### M3.7 M3 gate review
-- **Status:** Pending
+- **Status:** Pending (reviewed 2026-12-04; target evidence pending)
 - **Depends:** M3.1–M3.6
 - **Acceptance:** all M3 gate items shown with target evidence, including AP-loss test and offline console use.
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** gate items mapped below; this is not a gate pass. No board, provisioning, reset, commissioning log or instrument observation was performed. **Host-tested / target-built:** M3.2 and M3.4 each passed the full 39-entry host suite and production build; M3.6 passed 40/40 and built both production and `io_bench`. **Hardware-verified:** none for this batch.
+
+| M3 gate item | Current evidence | Pending check |
+|---|---|---|
+| Erased device commissioned with existing client and console | R: Security 2 component and client APIs; H: verifier installer/validation with fakes; target build | With separate authorization, commission a known blank device using README; wrong password rejected, valid password and Wi-Fi setup succeed |
+| Credentials survive reboot | H: storage and console fakes; R: SDK-managed Wi-Fi storage and separate namespaces | Provision, set MQTT settings, reboot and demonstrate STA and redacted settings persistence |
+| AP loss/recovery does not stop local I/O | H: acquisition independent of network; R: retry separated from acquisition | Probe configured output and reconnect as documented. Production has no live input snapshot/scan-count access; arrange an approved observation method and demonstrate sampling across loss/recovery before closing gate |
+| Console works offline and during asynchronous logs | H: console command/overflow tests | Real terminal: partial `status` through disconnect/recovery and offline commands; 1,024/1,025-byte lines |
+| No secrets in logs | R: command whitelist, non-echo console, INFO-only build, component log review; H: redaction tests | Capture and inspect authorized commissioning, failed login, reboot and reset logs without retaining secrets |
+| Wi-Fi reset and recovery preserve other settings | R: pinned reset calls Wi-Fi restore; H: console failure/success flow | Authorized `wifi_reset`, reprovision with same verifier, check MQTT and I/O settings survive and reset failure does not reboot |
+| M2 gate | R/H/build only, see M2.9 | Complete separate GPIO/PWM/D4/ADC/flush/timing/heap/stack/startup checks; optional divider smoke is not a substitute |
+
+The pinned client's Python environment lacks `protobuf` and `bleak` (2026-12-04); no software was installed. Obtain separate approval before installing dependencies. Production image `0xf3cd0` bytes fits its `0x200000` factory partition (52% free); no target stack/heap measurements were made.
+
+### M3.7-F1 Observe acquisition during Wi-Fi loss
+- **Status:** Pending (proposed 2026-12-04)
+- **Depends:** M2.5, M3.1
+- **Acceptance:** Provide or identify an approved, bounded target observation method for completed input samples across AP loss and recovery, without adding routine acquisition-path logging or changing production I/O behavior; record the target result under M3.7.
+- **Evidence:** Existing `io_bench` metrics run without networking; production does not expose snapshots. Output voltage alone cannot demonstrate continued sampling.
 
 ---
 

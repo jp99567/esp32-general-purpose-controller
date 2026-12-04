@@ -5,6 +5,7 @@
 #include "log_rate_limit.hpp"
 #include "nvs_storage.hpp"
 #include "wifi_lifecycle.hpp"
+#include "provisioning_credentials.hpp"
 
 #include "esp_console.h"
 #include "driver/uart.h"
@@ -22,6 +23,7 @@
 namespace local_console {
 namespace {
 config_store::NvsStorage mqtt_storage("mqtt_cfg", "settings");
+config_store::NvsStorage provisioning_storage("prov_sec2", "verifier");
 mqtt_settings::Settings active_settings;
 bool active_settings_available = false;
 constexpr uart_port_t uart = static_cast<uart_port_t>(CONFIG_ESP_CONSOLE_UART_NUM);
@@ -31,7 +33,7 @@ LogRateLimit command_error_log;
 
 const char *known_command(const char *text)
 {
-    for (const char *name : {"help", "status", "reboot", "mqtt_get", "mqtt_set"})
+    for (const char *name : {"help", "status", "reboot", "wifi_reset", "mqtt_get", "mqtt_set", "prov_set"})
         if (std::strcmp(text, name) == 0) return name;
     return "unknown";
 }
@@ -52,7 +54,7 @@ int failure(const char *reason)
 int help(int argc, char **)
 {
     if (argc != 1) return failure("invalid arguments");
-    std::printf("help | status | reboot | mqtt_get | mqtt_set --uri URI --base-path PATH --station NAME [--username USER] [--password PASSWORD]\nOK\n");
+    std::printf("help | status | reboot | wifi_reset | prov_set SALT_AND_VERIFIER_HEX | mqtt_get | mqtt_set --uri URI --base-path PATH --station NAME [--username USER] [--password PASSWORD]\nOK\n");
     return 0;
 }
 
@@ -82,6 +84,29 @@ int get(int argc, char **)
     if (result.status != config_store::Storage::ReadStatus::Ok) return failure("settings unavailable");
     std::printf("uri=<redacted> username=<redacted> password=<redacted> base-path=%s station=%s\nOK\n",
                 settings.base_path.c_str(), settings.station.c_str());
+    return 0;
+}
+
+int wifi_reset(int argc, char **)
+{
+    if (argc != 1) return failure("invalid arguments");
+    const esp_err_t err = wifi_lifecycle::reset_credentials();
+    if (err != ESP_OK) {
+        std::printf("ERROR Wi-Fi reset failed: %s\n", esp_err_to_name(err));
+        return 1;
+    }
+    log_result("wifi_reset", true);
+    std::printf("OK rebooting\n");
+    std::fflush(stdout);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+}
+
+int provision_set(int argc, char **argv)
+{
+    if (argc != 2 || !provisioning_credentials::save(provisioning_storage, argv[1]))
+        return failure("invalid verifier or storage failure");
+    std::printf("OK reboot required\n");
     return 0;
 }
 
@@ -222,6 +247,8 @@ esp_err_t start()
     if ((err = add("help", "List commands", help)) != ESP_OK ||
         (err = add("status", "Show status", status)) != ESP_OK ||
         (err = add("reboot", "Restart device", reboot)) != ESP_OK ||
+        (err = add("wifi_reset", "Reset Wi-Fi credentials and reboot", wifi_reset)) != ESP_OK ||
+        (err = add("prov_set", "Store Security 2 verifier", provision_set)) != ESP_OK ||
         (err = add("mqtt_get", "Show redacted MQTT settings", get)) != ESP_OK ||
         (err = add("mqtt_set", "Store MQTT settings", set)) != ESP_OK) return err;
     uart_config_t uart_config = {};

@@ -2,7 +2,7 @@
 
 Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin development board): digital inputs, digital outputs, PWM outputs and filtered ADC inputs, with MQTT as the remote interface and a minimal local console for commissioning. Local I/O keeps running independently of network connectivity.
 
-Status: **early bring-up.** Configuration, persistence, board mapping, digital GPIO and PWM driver code exist; startup integration, hardware verification and networking remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
+Status: **early bring-up.** Local I/O startup, Wi-Fi lifecycle and Security 2 provisioning are implemented; their remaining hardware checks and MQTT transport are pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
 ## Development environment
 
@@ -24,7 +24,7 @@ Do not install or switch to a different ESP-IDF version without explicit approva
 
 ### Dependencies outside the SDK
 
-ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review). The configuration parser uses cJSON; MQTT and network provisioning are not integrated yet.
+ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review). The configuration parser uses cJSON; provisioning is integrated but MQTT transport is pending.
 
 | Component | Purpose | Resolved version |
 |---|---|---|
@@ -72,7 +72,7 @@ idf.py -p /dev/ttyUSB0 monitor    # exit with Ctrl+]
 
 Observed (user manual check, M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. Line editing and command history work. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
 
-Console (M3.3, **host-tested and target-built, not hardware-verified**): UART0 at 115200 baud; `help`, `status`, `reboot`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
+Console (M3.3/M3.4, **host-tested and target-built, not hardware-verified**): UART0 at 115200 baud; `help`, `status`, `reboot`, `wifi_reset`, `prov_set`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
 
 ```
 help
@@ -86,9 +86,30 @@ Optional `--username USER` and `--password PASSWORD` are set together with the o
 
 Pending target check: in an activated shell run `idf.py -p <PORT> monitor` after separately authorized flashing. Set MQTT settings only with permission to modify NVS, run `mqtt_get`, `reboot`, and `mqtt_get` again; confirm the name/path persist and URI/credentials remain redacted. In a separate shell generate lines for terminal paste with `python3 -c "print('help' + ' '*1020)"` (1,024 bytes) and `python3 -c "print('help' + ' '*1021)"` (1,025 bytes), paste each into the monitor and press Enter. The first must return help and `OK`; the second must return `ERROR invalid or overlength line` without running help. Avoid local echo and log capture when entering credentials.
 
-Pending M3.1/M3.5 terminal check: with separately authorized flashing and existing provisioned Wi-Fi credentials, open `idf.py -p <PORT> monitor`, leave a nonsecret `status` command partly typed, interrupt and restore the AP, and finish the command while Wi-Fi/IP logs appear. Confirm the command is processed intact, the console remains usable offline, and configured local I/O continues with output values unchanged. Record disconnect reason, IP loss/reacquisition and retry observations. If credentials are absent, this check must wait for M3.2; do not erase or provision the device in this batch. After M3.2, capture a full commissioning log using test credentials and inspect it for passwords, tokens, credential-bearing URIs and provisioning secrets; do not record actual secrets in the evidence.
+Pending M3.1/M3.5 terminal check: with separately authorized flashing and provisioned Wi-Fi credentials, open `idf.py -p <PORT> monitor`, leave a nonsecret `status` command partly typed, interrupt and restore the AP, and finish the command while Wi-Fi/IP logs appear. Confirm the command is processed intact, the console remains usable offline, and configured outputs remain unchanged. Record disconnect reason, IP loss/reacquisition and retry observations. Review a full commissioning log using test credentials for passwords, tokens, credential-bearing URIs and provisioning secrets; do not record actual secrets in the evidence.
 
-Wi-Fi lifecycle (M3.1, **target-built, not hardware-verified**): the station uses SDK-managed credentials and DHCP; no provisioning or reset is implemented yet. After startup it retries disconnected connections with 1, 2, 4, 8, 16 and then 30 second delays, resetting the delay when an IP is acquired. Local I/O runs independently. AP-loss/recovery and console use during network events remain pending on-device checks.
+Wi-Fi lifecycle (M3.1/M3.2, **target-built, not hardware-verified**): the station uses SDK-managed credentials and DHCP. After startup it retries disconnected connections with 1, 2, 4, 8, 16 and then 30 second delays, resetting the delay when an IP is acquired. Local I/O runs independently. With no Wi-Fi credentials, Security 2 provisioning starts only when a valid device verifier exists; otherwise setup is required and local I/O and console remain available.
+
+Security 2 setup (**host-tested, not hardware-verified**): create a unique random password of at least 20 characters in a protected password manager for each device. Close the serial monitor, disable terminal recording, and, after separately authorized flashing and approval to write NVS, run from the repository root in an activated ESP-IDF shell:
+
+```sh
+python tools/install_provisioning_verifier.py <PORT>
+idf.py -p <PORT> monitor
+```
+
+Enter and confirm the password at the hidden prompts, then issue `reboot` in the monitor. The installer uses the pinned client's SRP generator with username `device`, sends only the salt/verifier over the local non-echoing UART and stores it in `prov_sec2/verifier`. Keep the password in the protected manager; it is not recoverable from the device. NVS is not encrypted by default. The `PROV_<SoftAP MAC>` network is open at the Wi-Fi layer; Security 2 authenticates and encrypts the provisioning exchange, not arbitrary traffic on that network. Do not enable SDK debug/verbose logging: provisioning components contain sensitive debug dumps, and the firmware refuses such a build.
+
+Connect the host to the displayed SoftAP and run the pinned client without verbose mode:
+
+```sh
+python managed_components/espressif__network_provisioning/tool/esp_prov/esp_prov.py --transport softap --sec_ver 2 --sec2_username device
+```
+
+Enter the device password at its hidden prompt, select the target Wi-Fi network from the scan, and enter its passphrase at the hidden prompt. Do not put either password in shell arguments, terminal logs or command history. The current ESP-IDF Python environment has `cryptography` but is missing the pinned client's `protobuf` and `bleak` dependencies; installing software requires separate approval. Provisioning, reboot persistence, retry and console behavior remain pending target checks.
+
+With separate authorization to reset stored Wi-Fi settings, enter `wifi_reset` locally. It restores SDK Wi-Fi persistent settings to defaults, reports any failure without rebooting, and otherwise reboots into provisioning with the existing verifier. It does not intentionally modify `app_cfg`, `mqtt_cfg` or `prov_sec2`. Reset is rejected while provisioning is active or Wi-Fi initialization failed. Do not use `erase-flash` for Wi-Fi recovery: it also destroys the application settings and verifier.
+
+The provisioning manager stores received Wi-Fi settings before validating connectivity. If those credentials fail and the device is rebooted, it may attempt the bad settings instead of reopening the SoftAP. Recover with an authorized `wifi_reset`; while the provisioning service remains active, the pinned client's `--reset` can reset its failed state for a retry, also requiring separate authorization because it clears Wi-Fi credentials.
 
 Do **not** run `erase-flash` unless you intend to wipe stored configuration and Wi-Fi credentials.
 
@@ -233,6 +254,7 @@ At the menu, press the single lowercase case key; no Enter is required. After `B
 | `h` | D25/D26 PWM, 2 kHz/12 bits | initial 25% / 50%; `u` sets D25 to 3072 (75%); `x` rejects 4096 |
 | `i` | D4 PWM, default 1 kHz/10 bits | initial 512 (50%) |
 | `j` | D32/D33/D34 ADC, 0/6/12 dB | `r` reports three raw 12-bit readings |
+| `l` | D19 high / D23 low, D34 ADC | `r` reports D34, for the optional divider smoke test below |
 
 Use a 3.3 V-compatible scope or logic analyzer and a high-impedance voltmeter with their grounds connected to board GND. Inspect the board wiring first, especially D4; do not connect an unknown circuit or drive a pin already driven by another source. Keep outputs unloaded except for probes. Power off when changing connections or configurations. For inputs use a known 3.3 V or GND level through a suitable resistor (e.g. 10 kΩ); never apply 5 V or tie an output to a supply. For startup/reset observations trigger the scope on reset and also inspect the steady state after initialization: the GPIO latch preload does not guarantee a level during boot. A clean boot means the harness reaches its ready indication without reset loops or errors.
 
@@ -263,9 +285,21 @@ The fixture reports main-task stack high-water for its own parse path, not produ
 
 The main firmware defaults to a 16 KiB main task stack and a 100 Hz tick; acquisition uses a 4 KiB stack. Existing generated `sdkconfig` files do not automatically adopt changed defaults: update `CONFIG_ESP_MAIN_TASK_STACK_SIZE` to at least 16384 and `CONFIG_FREERTOS_HZ` to 100 with `idf.py menuconfig` before building. Compile-time checks enforce both. The stack sizes remain provisional until target high-water measurements.
 
+## M3 commissioning and recovery bench sequence — pending
+
+This sequence has **not** been run on hardware. Obtain separate authorization before flashing, changing any stored configuration, provisioning Wi-Fi, or resetting credentials. Preserve needed settings first; the fixture `v` action replaces the application configuration. The NVS stress fixture remains off by default and is not part of this sequence.
+
+1. Perform the Security 2 setup above, after authorized production flash (`idf.py -p <PORT> flash` from the repository root). For a clean commissioning check use a device known to have neither Wi-Fi credentials nor a verifier; do not erase an existing device without separate authorization. Expect a verifier-setup warning and working `help` before installing the verifier. Install it via the hidden-prompt script, reboot, connect to `PROV_<SoftAP MAC>`, and run the pinned client command above. Expect successful provisioning and IP acquisition; record events, not secrets. Try a wrong device password first and confirm authentication fails without accepting credentials.
+2. With approval, set test MQTT settings through the non-echoing `mqtt_set` console and run `mqtt_get`; confirm redaction. Issue `reboot`: expect direct STA connection without a provisioning AP, retained MQTT name/path and redacted credentials. If there is no stored I/O configuration, the safe empty map is expected.
+3. To exercise outputs during network loss, separately authorize the `io_bench` `v` storage action described in the M2.9 sequence above, then restore and start production. With power off, connect a high-impedance probe to D19 and ground; after boot verify D19 high. In a real monitor, partially type `status`, interrupt the AP and complete the command during disconnect/retry logs. Run `status` offline, restore the AP, and observe IP reacquisition and D19 staying high. Record timing and actual results. Production currently does not expose acquisition snapshots or scan counts to the console, and `io_bench` does not run Wi-Fi: continuous **input sampling during network loss is not yet observable in this procedure** and remains an open gate check, not inferred from output retention.
+4. With separate authorization, issue `wifi_reset`; expect `OK rebooting`, then the same Security 2 SoftAP without reinstalling its verifier. Reprovision using the same device password and verify MQTT settings and the D19 startup configuration survived. An SDK reset failure must show `ERROR` and must not reboot. To recover a forgotten provisioning password, reinstall a fresh unique verifier locally and reboot. A full NVS erase is a last resort: only with separate explicit authorization use `idf.py -p <PORT> erase-flash`, then flash production, reinstall the verifier and restore all Wi-Fi, MQTT and I/O settings; this destroys all flash data and has not been tested as part of this procedure.
+5. Review the captured **device** commissioning log, including failed authentication, reboot, reset and recovery, for passwords, verifier/salt material, credential-bearing URIs and tokens. Never record the actual secrets or capture host secret entry; if any appear, secure the log and report the leak rather than attaching it. Record the test environment and pass/fail. Check the 1,024/1,025-byte terminal cases above separately.
+
+Optional **divider smoke test**, separate from M2.9 evidence: power off, connect D19 to D34 through 10 kΩ and D34 to D23 through 10 kΩ; connect probe ground to GND. Inspect wiring so neither output is shorted and never connect an external driven source. After separately authorized `io_bench` flash, select `l`; expect D19 high, D23 low and `BENCH READY l`. Measure D34 near half the measured D19-to-D23 voltage; press `r` and record the plausible raw 12-bit ADC code (no voltage calibration is implied). Reset and reselect `l`, then record results. Power off before rewiring. This runs the fixture without Wi-Fi and does not establish M2.9's three-independent-channel or network-loss evidence.
+
 ## Configuration, protocol and commissioning
 
-MQTT topics and full commissioning documentation remain pending; local console commands and the current JSON schema are above. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
+MQTT transport and topic implementation remain pending. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
 
 ## Hardware notes
 

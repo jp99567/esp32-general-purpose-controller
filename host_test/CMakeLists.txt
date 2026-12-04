@@ -34,6 +34,8 @@ add_library(cjson STATIC ${CJSON_DIR}/cJSON.c)
 target_include_directories(cjson PUBLIC ${CJSON_DIR})
 
 enable_testing()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME test_provisioning_installer COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/test_provisioning_installer.py)
 
 # One executable per test file; each file has its own main() using Unity.
 function(add_host_test name)
@@ -46,6 +48,10 @@ endfunction()
 add_host_test(test_smoke test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE cjson)
 add_host_test(test_wifi_retry test_wifi_retry.cpp)
+add_host_test(test_provisioning_credentials test_provisioning_credentials.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/provisioning_credentials.cpp)
+target_include_directories(test_provisioning_credentials PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
 add_host_test(test_mqtt_settings test_mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp
               ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp)
 target_include_directories(test_mqtt_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include
@@ -53,7 +59,7 @@ target_include_directories(test_mqtt_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/
                            ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
 target_link_libraries(test_mqtt_settings PRIVATE cjson)
 add_host_test(test_local_console test_local_console.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/local_console.cpp
-              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/provisioning_credentials.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp
               $ENV{IDF_PATH}/components/console/split_argv.c)
 target_include_directories(test_local_console PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf
                            ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
@@ -163,6 +169,7 @@ add_test(NAME test_io_bench_pwm_nondefault COMMAND test_io_bench_runtime nondefa
 add_test(NAME test_io_bench_init_error COMMAND test_io_bench_runtime error)
 add_test(NAME test_io_bench_gpio_init_error COMMAND test_io_bench_runtime gpioerror)
 add_test(NAME test_io_bench_adc COMMAND test_io_bench_runtime adc)
+add_test(NAME test_io_bench_divider COMMAND test_io_bench_runtime divider)
 add_test(NAME test_io_bench_adc_init_error COMMAND test_io_bench_runtime adcerror)
 add_host_test(test_bench_diagnostics test_bench_diagnostics.cpp ${CMAKE_CURRENT_LIST_DIR}/../io_bench/main/diagnostics.cpp
               ${APP_CONFIG_DIR}/app_config.cpp)
@@ -186,6 +193,7 @@ set_tests_properties(test_io_bench_pwm_nondefault PROPERTIES PASS_REGULAR_EXPRES
 set_tests_properties(test_io_bench_init_error PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ERROR PWM initialization" FAIL_REGULAR_EXPRESSION "BENCH READY")
 set_tests_properties(test_io_bench_gpio_init_error PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ERROR Digital initialization" FAIL_REGULAR_EXPRESSION "BENCH READY")
 set_tests_properties(test_io_bench_adc PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ADC D34 = 456")
+set_tests_properties(test_io_bench_divider PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ADC D34 = 456" FAIL_REGULAR_EXPRESSION "BENCH ADC D32|BENCH ADC D33")
 set_tests_properties(test_io_bench_adc_init_error PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ERROR ADC initialization" FAIL_REGULAR_EXPRESSION "BENCH READY")
 
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
