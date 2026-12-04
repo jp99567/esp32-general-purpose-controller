@@ -1,4 +1,3 @@
-#include "esp_console.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
@@ -13,6 +12,8 @@
 #include "io_manager.hpp"
 #include "nvs_storage.hpp"
 #include "pwm.hpp"
+#include "wifi_lifecycle.hpp"
+#include "local_console.hpp"
 
 static const char *TAG = "APP";
 static_assert(CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 16384, "Configuration loading requires at least a 16 KiB main task stack");
@@ -39,17 +40,7 @@ extern "C" void app_main(void)
     ESP_LOGI(TAG, "wroom_io_controller starting (ESP-IDF %s)", esp_get_idf_version());
     const esp_err_t nvs_error = config_store::init_nvs_preserving();
 
-    // Standard ESP-IDF console REPL on the default console (UART0, see sdkconfig).
-    esp_console_repl_t *repl = nullptr;
-    esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
-
-    esp_err_t err = esp_console_new_repl_stdio(&repl_config, &repl);
-    if (err == ESP_OK) {
-        err = esp_console_register_help_command();
-    }
-    if (err == ESP_OK) {
-        err = esp_console_start_repl(repl);
-    }
+    const esp_err_t err = local_console::start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "console start failed: %s", esp_err_to_name(err));
     }
@@ -72,6 +63,8 @@ extern "C" void app_main(void)
              loaded.from_store ? "stored" : "empty", static_cast<unsigned>(heap_before),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_8BIT)),
              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+
+    check("Wi-Fi initialization", wifi_lifecycle::start());
 
     uint64_t reported = 0;
     for (;;) {

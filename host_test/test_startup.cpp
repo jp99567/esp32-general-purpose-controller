@@ -3,6 +3,8 @@
 #include "io_manager.hpp"
 #include "nvs_storage.hpp"
 #include "esp_console.h"
+#include "../main/wifi_lifecycle.hpp"
+#include "../main/local_console.hpp"
 
 #include <cstring>
 #include <string>
@@ -18,9 +20,7 @@ void call(const char *text) { calls += text; calls += ' '; }
 void fake_log(const char *, const char *, ...) {}
 const char *esp_get_idf_version() { return "test"; }
 const char *esp_err_to_name(esp_err_t) { return "error"; }
-esp_err_t esp_console_new_repl_stdio(const esp_console_repl_config_t *, esp_console_repl_t **out) { static esp_console_repl_t repl; *out = &repl; call("console"); return ESP_OK; }
-esp_err_t esp_console_register_help_command() { call("help"); return ESP_OK; }
-esp_err_t esp_console_start_repl(esp_console_repl_t *) { call("repl"); return ESP_OK; }
+esp_err_t local_console::start() { call("console"); return ESP_OK; }
 void vTaskDelay(TickType_t) { throw End{}; }
 unsigned uxTaskGetStackHighWaterMark(TaskHandle_t) { return 1000; }
 std::size_t heap_caps_get_free_size(uint32_t) { return 1000; }
@@ -30,6 +30,7 @@ config_store::Storage::ReadResult config_store::NvsStorage::read(std::string &, 
 int config_store::NvsStorage::write(std::string_view) { return 0; }
 int config_store::NvsStorage::commit() { return 0; }
 esp_err_t config_store::init_nvs_preserving() { call("nvs"); return std::strcmp(scenario, "nvs_error") == 0 ? 77 : ESP_OK; }
+esp_err_t wifi_lifecycle::start() { call("wifi"); return std::strcmp(scenario, "wifi_error") == 0 ? 77 : ESP_OK; }
 config_store::LoadResult config_store::ConfigStore::load()
 {
     call("load");
@@ -53,12 +54,12 @@ static void test_startup()
 {
     try { app_main(); } catch (const End &) {}
     if (std::strcmp(scenario, "driver_error") == 0) {
-        TEST_ASSERT_EQUAL_STRING("nvs console help repl load digital pwm ", calls.c_str());
+        TEST_ASSERT_EQUAL_STRING("nvs console load digital pwm ", calls.c_str());
     } else if (std::strcmp(scenario, "nvs_error") == 0) {
-        TEST_ASSERT_EQUAL_STRING("nvs console help repl digital pwm adc acq manager start ", calls.c_str());
+        TEST_ASSERT_EQUAL_STRING("nvs console digital pwm adc acq manager start wifi ", calls.c_str());
         TEST_ASSERT_FALSE(enabled_pin);
     } else {
-        TEST_ASSERT_EQUAL_STRING("nvs console help repl load digital pwm adc acq manager start ", calls.c_str());
+        TEST_ASSERT_EQUAL_STRING("nvs console load digital pwm adc acq manager start wifi ", calls.c_str());
         TEST_ASSERT_EQUAL_INT(std::strcmp(scenario, "invalid") != 0, enabled_pin);
     }
 }

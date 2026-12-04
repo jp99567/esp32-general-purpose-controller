@@ -527,7 +527,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 Gate (PLAN §9): erased device can be commissioned using documented existing client plus console; credentials survive reboot; AP loss/recovery does not stop local I/O; console works offline; no secrets in logs.
 
 ### M3.1 Network lifecycle coordinator
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M2.7
 - **Decisions:** C-022, C-023, P-017
 - **Acceptance:**
@@ -535,7 +535,7 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
   - Local I/O and console unaffected by connection state.
   - On target: AP loss and recovery observed with I/O running (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** STA netif uses the SDK DHCP defaults; reconnect is independent of acquisition and does not change outputs. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh`, 35/35 CTest entries passed, including backoff/reset and startup with network initialization failure. These tests do not exercise actual Wi-Fi events. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed; firmware size `0xd5720` bytes. **Hardware-verified:** not run; AP loss/recovery, DHCP and continued console/I/O remain pending. No flashing authorized.
 
 ### M3.2 Native provisioning (SoftAP)
 - **Status:** Pending
@@ -549,7 +549,7 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Evidence:** —
 
 ### M3.3 Local console commands and MQTT settings storage
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M2.7
 - **Decisions:** P-020, C-039, C-041, V-018
 - **Acceptance:**
@@ -559,7 +559,8 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
   - Command text is limited to 1,024 bytes excluding the terminator (C-041): the console line buffer is raised from the 256-byte SDK default (V-018; `max_cmdline_length` of at least 1,025 if the terminator counts, to be verified); an over-length line is rejected, not truncated or split; checked on target with a 1,024-byte and a 1,025-byte line (T).
   - On target: set, reboot, read back (redacted) (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** UART input is not echoed or saved in history; overlength/error input is discarded through a line boundary. MQTT settings use `mqtt_cfg/settings`, separate from `app_cfg/config` and SDK Wi-Fi data; the displayed URI and credentials are redacted. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh`, 37/37 CTest entries passed. The console test uses the SDK argument splitter with fake UART/NVS/console boundaries and checks 1,024 versus 1,025 bytes, overflow, redaction, and failed settings; settings tests cover validation and write/commit failures. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed, binary `0xd1280` bytes. **Hardware-verified:** not run; real UART boundary, set/reboot/readback and command usability remain pending. M4 must consume the startup-loaded settings; no MQTT transport exists yet.
+- **Follow-up evidence (2026-12-04):** URI authority/port validation was tightened after the initial build. Re-ran `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` (37/37 passed) and `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` (passed; binary `0xd1590` bytes). Hardware checks remain pending.
 
 ### M3.4 Wi-Fi reset and reprovisioning
 - **Status:** Pending
@@ -571,14 +572,15 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Evidence:** —
 
 ### M3.5 Logging conventions and secret hygiene
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M3.1
 - **Acceptance:**
   - Tags per PLAN §7 in use; INFO/WARN/ERROR semantics followed; startup/version, Wi-Fi association/disconnection reason, IP events, command name/result logged; no routine data logging; repeated errors rate-limited.
   - Review (code grep plus captured log from a full commissioning run) shows no passwords, tokens, credential-bearing URIs, or PoP/credential material.
   - **Deferred from M0.7 (user decision 2026-11-29):** asynchronous logging and the console coexist: while asynchronous log lines appear (e.g. Wi-Fi/IP events), the `esp> ` prompt stays usable and typed input is not corrupted (PLAN §7), observed on the target in a real terminal.
 - **Verify at:** T (captured log)
-- **Evidence:** —
+- **Evidence (2026-12-04):** **Reviewed:** `rg -n 'ESP_LOG[IEWVD]|printf\(|arg_print|history|password|token|uri' main/*.cpp` inspected new logging/console paths; only whitelisted command names and outcomes are logged, and input, credentials and URI are not echoed or logged. The default SDK REPL history/echo is not used. Repeated disconnect, IP-loss, connect and command errors are rate-limited to one per 30 seconds. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh`, 37/37 CTest entries passed, including captured fake command logs/output and rate-limit tick wrap. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed, binary `0xd1450` bytes. **Hardware-verified:** not run; real terminal during asynchronous logs and captured full commissioning log await hardware and M3.2.
+- **Follow-up evidence (2026-12-04):** after the M3.3 URI validation adjustment, the full host suite again passed 37/37 and `idf.py build` passed with binary `0xd1590` bytes; target checks remain pending.
 
 ### M3.6 Commissioning and recovery documentation
 - **Status:** Pending

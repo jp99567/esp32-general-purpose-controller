@@ -45,6 +45,21 @@ endfunction()
 
 add_host_test(test_smoke test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE cjson)
+add_host_test(test_wifi_retry test_wifi_retry.cpp)
+add_host_test(test_mqtt_settings test_mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp)
+target_include_directories(test_mqtt_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
+target_link_libraries(test_mqtt_settings PRIVATE cjson)
+add_host_test(test_local_console test_local_console.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/local_console.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp
+              $ENV{IDF_PATH}/components/console/split_argv.c)
+target_include_directories(test_local_console PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
+target_link_libraries(test_local_console PRIVATE cjson)
 
 # Board definition (components/board): header-only, platform-independent.
 add_host_test(test_board test_board.cpp)
@@ -94,6 +109,7 @@ target_include_directories(test_startup PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_i
 add_test(NAME test_startup_invalid COMMAND test_startup invalid)
 add_test(NAME test_startup_nvs_error COMMAND test_startup nvs_error)
 add_test(NAME test_startup_driver_error COMMAND test_startup driver_error)
+add_test(NAME test_startup_wifi_error COMMAND test_startup wifi_error)
 
 add_host_test(test_config test_config.cpp ${APP_CONFIG_DIR}/app_config.cpp)
 target_include_directories(test_config PRIVATE ${APP_CONFIG_DIR}/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include

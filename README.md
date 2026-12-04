@@ -72,7 +72,23 @@ idf.py -p /dev/ttyUSB0 monitor    # exit with Ctrl+]
 
 Observed (user manual check, M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. Line editing and command history work. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
 
-Console: standard ESP-IDF `esp_console` REPL on UART0 (115200 baud); only the SDK `help` command is registered so far (`DECISIONS.md` P-024).
+Console (M3.3, **host-tested and target-built, not hardware-verified**): UART0 at 115200 baud; `help`, `status`, `reboot`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
+
+```
+help
+status
+mqtt_set --uri mqtt://broker.example:1883 --base-path home/floor --station station1
+mqtt_get
+reboot
+```
+
+Optional `--username USER` and `--password PASSWORD` are set together with the other settings, not logged or echoed. `mqtt_get` redacts the URI as well as credentials; it shows the stored base path and station. URI schemes and field limits are in `DECISIONS.md` P-020. Settings are stored separately as `mqtt_cfg/settings` in NVS and loaded at startup; replacements require `reboot`. MQTT transport is not yet implemented and must consume that startup snapshot in M4. NVS encryption is not enabled by these commands; protect the board and use encrypted NVS where appropriate. `mqtt_set` changes NVS, so do not run it during a preservation-only check without explicit authorization.
+
+Pending target check: in an activated shell run `idf.py -p <PORT> monitor` after separately authorized flashing. Set MQTT settings only with permission to modify NVS, run `mqtt_get`, `reboot`, and `mqtt_get` again; confirm the name/path persist and URI/credentials remain redacted. In a separate shell generate lines for terminal paste with `python3 -c "print('help' + ' '*1020)"` (1,024 bytes) and `python3 -c "print('help' + ' '*1021)"` (1,025 bytes), paste each into the monitor and press Enter. The first must return help and `OK`; the second must return `ERROR invalid or overlength line` without running help. Avoid local echo and log capture when entering credentials.
+
+Pending M3.1/M3.5 terminal check: with separately authorized flashing and existing provisioned Wi-Fi credentials, open `idf.py -p <PORT> monitor`, leave a nonsecret `status` command partly typed, interrupt and restore the AP, and finish the command while Wi-Fi/IP logs appear. Confirm the command is processed intact, the console remains usable offline, and configured local I/O continues with output values unchanged. Record disconnect reason, IP loss/reacquisition and retry observations. If credentials are absent, this check must wait for M3.2; do not erase or provision the device in this batch. After M3.2, capture a full commissioning log using test credentials and inspect it for passwords, tokens, credential-bearing URIs and provisioning secrets; do not record actual secrets in the evidence.
+
+Wi-Fi lifecycle (M3.1, **target-built, not hardware-verified**): the station uses SDK-managed credentials and DHCP; no provisioning or reset is implemented yet. After startup it retries disconnected connections with 1, 2, 4, 8, 16 and then 30 second delays, resetting the delay when an IP is acquired. Local I/O runs independently. AP-loss/recovery and console use during network events remain pending on-device checks.
 
 Do **not** run `erase-flash` unless you intend to wipe stored configuration and Wi-Fi credentials.
 
@@ -249,7 +265,7 @@ The main firmware defaults to a 16 KiB main task stack and a 100 Hz tick; acquis
 
 ## Configuration, protocol and commissioning
 
-MQTT topics, commissioning and console-command documentation remain pending; the current JSON schema is above. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
+MQTT topics and full commissioning documentation remain pending; local console commands and the current JSON schema are above. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
 
 ## Hardware notes
 
