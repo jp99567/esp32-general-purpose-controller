@@ -1,6 +1,8 @@
 #include <cstdio>
+#include <initializer_list>
 
 #include "app_config.hpp"
+#include "adc.hpp"
 #include "cases.hpp"
 #include "digital.hpp"
 #include "driver/uart.h"
@@ -9,6 +11,7 @@
 namespace {
 io_driver::Digital digital;
 io_driver::Pwm pwm;
+io_driver::Adc adc;
 
 bool read_key(char &key)
 {
@@ -65,8 +68,10 @@ extern "C" void app_main()
     }
     if (!check("Digital initialization", digital.initialize(parsed.config))) return;
     if (!check("PWM initialization", pwm.initialize(parsed.config))) return;
+    if (!check("ADC initialization", adc.initialize(parsed.config))) return;
     std::printf("BENCH READY %c: %s\n", selected->key, selected->description);
     if (selected->input) std::printf("BENCH press r to read %s (raw GPIO level)\n", selected->input);
+    if (selected->adc) std::printf("BENCH press r to read ADC D32 D33 D34 (raw 12-bit)\n");
     if (selected->pwm) {
         std::printf("BENCH press u for %s duty %u; x attempts rejected duty %u\n",
                     selected->pwm, static_cast<unsigned>(selected->update), static_cast<unsigned>(selected->invalid));
@@ -74,7 +79,18 @@ extern "C" void app_main()
     for (;;) {
         char key;
         if (!read_key(key)) return;
-        if (key == 'r' && selected->input) {
+        if (key == 'r' && selected->adc) {
+            for (const char *label : {"D32", "D33", "D34"}) {
+                std::size_t index = 0;
+                if (!pin_index(label, board::Function::Adc, parsed.config, index)) {
+                    std::printf("BENCH ERROR ADC case pin mismatch; stop\n");
+                    return;
+                }
+                uint16_t sample = 0;
+                if (!check("ADC read", adc.read(index, sample))) return;
+                std::printf("BENCH ADC %s = %u\n", label, static_cast<unsigned>(sample));
+            }
+        } else if (key == 'r' && selected->input) {
             bool level = false;
             if (!check("Digital read", digital.read(input_index, level))) return;
             std::printf("BENCH INPUT %s = %d\n", selected->input, level ? 1 : 0);

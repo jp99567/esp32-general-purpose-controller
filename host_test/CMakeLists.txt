@@ -100,6 +100,11 @@ target_include_directories(test_pwm_driver PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fak
                            ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include ${APP_CONFIG_DIR}/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/board/include)
 
+add_host_test(test_adc_driver test_adc_driver.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/adc.cpp)
+target_include_directories(test_adc_driver PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include ${APP_CONFIG_DIR}/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include)
+
 add_host_test(test_io_bench_cases test_io_bench_cases.cpp ${APP_CONFIG_DIR}/app_config.cpp)
 target_include_directories(test_io_bench_cases PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../io_bench/main ${APP_CONFIG_DIR}/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${BLOCK_FILTER_DIR}/include ${DEBOUNCE_DIR}/include)
@@ -107,6 +112,7 @@ target_link_libraries(test_io_bench_cases PRIVATE cjson)
 
 add_host_test(test_io_bench_runtime test_io_bench_runtime.cpp ${CMAKE_CURRENT_LIST_DIR}/../io_bench/main/main.cpp
               ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/digital.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/pwm.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/adc.cpp
               ${APP_CONFIG_DIR}/app_config.cpp)
 target_include_directories(test_io_bench_runtime PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_idf
                            ${CMAKE_CURRENT_LIST_DIR}/../io_bench/main ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include
@@ -117,11 +123,15 @@ add_test(NAME test_io_bench_pwm_default COMMAND test_io_bench_runtime default)
 add_test(NAME test_io_bench_pwm_nondefault COMMAND test_io_bench_runtime nondefault)
 add_test(NAME test_io_bench_init_error COMMAND test_io_bench_runtime error)
 add_test(NAME test_io_bench_gpio_init_error COMMAND test_io_bench_runtime gpioerror)
+add_test(NAME test_io_bench_adc COMMAND test_io_bench_runtime adc)
+add_test(NAME test_io_bench_adc_init_error COMMAND test_io_bench_runtime adcerror)
 set_tests_properties(test_io_bench_runtime PROPERTIES PASS_REGULAR_EXPRESSION "BENCH INPUT D4 = 1")
 set_tests_properties(test_io_bench_pwm_default PROPERTIES PASS_REGULAR_EXPRESSION "BENCH PWM D25 duty 1024 rejected: ESP_ERR_INVALID_ARG")
 set_tests_properties(test_io_bench_pwm_nondefault PROPERTIES PASS_REGULAR_EXPRESSION "BENCH PWM D25 duty 4096 rejected: ESP_ERR_INVALID_ARG")
 set_tests_properties(test_io_bench_init_error PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ERROR PWM initialization" FAIL_REGULAR_EXPRESSION "BENCH READY")
 set_tests_properties(test_io_bench_gpio_init_error PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ERROR Digital initialization" FAIL_REGULAR_EXPRESSION "BENCH READY")
+set_tests_properties(test_io_bench_adc PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ADC D34 = 456")
+set_tests_properties(test_io_bench_adc_init_error PROPERTIES PASS_REGULAR_EXPRESSION "BENCH ERROR ADC initialization" FAIL_REGULAR_EXPRESSION "BENCH READY")
 
 # Deliberately failing test, to demonstrate that failures give a non-zero exit.
 option(HOST_TEST_DEMO_FAIL "Also build a test that always fails" OFF)

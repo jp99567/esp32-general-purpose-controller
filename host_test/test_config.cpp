@@ -105,8 +105,8 @@ static void test_plan_example_is_accepted_and_normalized_deterministically(void)
         R"("D18":{"function":"digital_input","name":"digin0","debounce_scans":3,"pull":"none"},)"
         R"("D19":{"function":"digital_output","name":"digout0","initial_value":0},)"
         R"("D25":{"function":"pwm","name":"pwm0","initial_value":0},)"
-        R"("D35":{"function":"adc","name":"adc2","median_length":3,"average_length":4,"threshold":5},)"
-        R"("D34":{"function":"adc","name":"adc1","median_length":5,"average_length":10,"threshold":0}}})";
+        R"("D35":{"function":"adc","name":"adc2","median_length":3,"average_length":4,"threshold":5,"attenuation":"12db"},)"
+        R"("D34":{"function":"adc","name":"adc1","median_length":5,"average_length":10,"threshold":0,"attenuation":"12db"}}})";
     const ParseResult r = parse(example);
     TEST_ASSERT_TRUE_MESSAGE(r.ok, r.error.c_str());
     TEST_ASSERT_EQUAL_STRING(expected.c_str(), r.normalized.c_str());
@@ -196,9 +196,9 @@ static void test_filter_numbers_follow_the_valueint_rules(void)
         expect_error(adc_with("1", bad, "0"), "average_length");
     }
     // H
-    TEST_ASSERT_TRUE(parse(adc_with("1", "1", "-0.5")).normalized.find("\"threshold\":0}") != std::string::npos);
-    TEST_ASSERT_TRUE(parse(adc_with("1", "1", "1e2")).normalized.find("\"threshold\":100}") != std::string::npos);
-    TEST_ASSERT_TRUE(parse(adc_with("1", "1", "2147483646")).normalized.find("\"threshold\":2147483646}") != std::string::npos);
+    TEST_ASSERT_TRUE(parse(adc_with("1", "1", "-0.5")).normalized.find("\"threshold\":0,") != std::string::npos);
+    TEST_ASSERT_TRUE(parse(adc_with("1", "1", "1e2")).normalized.find("\"threshold\":100,") != std::string::npos);
+    TEST_ASSERT_TRUE(parse(adc_with("1", "1", "2147483646")).normalized.find("\"threshold\":2147483646,") != std::string::npos);
     for (const char *bad : {"-1", "2147483647", "2147483648", "4294967296", "1e999", "1e10", "-1e10", "-2147483648", "\"5\"", "null"}) {
         expect_error(adc_with("1", "1", bad), "threshold");
     }
@@ -336,7 +336,7 @@ static void test_required_fields_and_defaults(void)
 
     const ParseResult a = parse(doc(pin("D34", adc_obj())));
     TEST_ASSERT_TRUE(a.ok);
-    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D34":{"function":"adc","name":"n","median_length":3,"average_length":2,"threshold":0}}})",
+    TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D34":{"function":"adc","name":"n","median_length":3,"average_length":2,"threshold":0,"attenuation":"12db"}}})",
                              a.normalized.c_str());
     TEST_ASSERT_EQUAL_STRING(R"({"version":1,"scan_interval_ms":10,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D18":{"function":"digital_input","name":"n","debounce_scans":2,"pull":"none"}}})",
                              parse(doc(pin("D18", din_obj()))).normalized.c_str());
@@ -531,6 +531,31 @@ static void test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form(void)
     expect_error(doc(pins + "," + pin("RX0", dout_obj("zz")), "2147483640", "1", settings), "RX0 is reserved for the UART0 console");
 }
 
+static void test_adc_attenuation(void)
+{
+    const char *names[] = {"0db", "2.5db", "6db", "12db"};
+    const app_config::AdcAttenuation values[] = {app_config::AdcAttenuation::Db0, app_config::AdcAttenuation::Db2_5,
+                                                  app_config::AdcAttenuation::Db6, app_config::AdcAttenuation::Db12};
+    for (std::size_t i = 0; i < 4; ++i) {
+        const auto r = parse(doc(pin("D34", "{\"function\":\"adc\",\"name\":\"a\",\"median_length\":1,\"average_length\":1,\"attenuation\":\"" + std::string(names[i]) + "\"}")));
+        TEST_ASSERT_TRUE_MESSAGE(r.ok, r.error.c_str());
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(values[i]), static_cast<int>(r.config.pins[board::lookup("D34").pin - board::kPins].attenuation));
+        TEST_ASSERT_EQUAL_STRING(r.normalized.c_str(), parse(r.normalized).normalized.c_str());
+    }
+    for (const char *bad : {"\"\"", "\"11db\"", "\"12DB\"", "null", "12", "true", "{}", "[]"}) {
+        expect_error(doc(pin("D34", "{\"function\":\"adc\",\"name\":\"a\",\"median_length\":1,\"average_length\":1,\"attenuation\":" + std::string(bad) + "}")), "attenuation");
+    }
+    expect_error(doc(pin("D34", R"({"function":"adc","name":"a","median_length":1,"average_length":1,"attenuation":"12db\u0000extra"})")), "NUL");
+    for (const char *function : {"digital_input", "digital_output", "pwm"}) {
+        expect_error(doc(pin("D18", "{\"function\":\"" + std::string(function) + "\",\"name\":\"a\",\"attenuation\":\"12db\"}")), "unknown field 'attenuation'");
+    }
+    const auto two = parse(doc(pin("D32", R"({"function":"adc","name":"a","median_length":1,"average_length":1,"attenuation":"0db"})") + "," +
+                               pin("D33", R"({"function":"adc","name":"b","median_length":1,"average_length":1,"attenuation":"6db"})")));
+    TEST_ASSERT_TRUE_MESSAGE(two.ok, two.error.c_str());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db0), static_cast<int>(two.config.pins[board::lookup("D32").pin - board::kPins].attenuation));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db6), static_cast<int>(two.config.pins[board::lookup("D33").pin - board::kPins].attenuation));
+}
+
 static void test_normalization_is_idempotent_for_varied_inputs(void)
 {
     const std::vector<std::string> inputs = {
@@ -571,5 +596,6 @@ int main(void)
     RUN_TEST(test_size_limit_is_checked_before_parsing_and_allocating);
     RUN_TEST(test_full_valid_pin_map_fits_in_the_8192_byte_normalized_form);
     RUN_TEST(test_normalization_is_idempotent_for_varied_inputs);
+    RUN_TEST(test_adc_attenuation);
     return UNITY_END();
 }

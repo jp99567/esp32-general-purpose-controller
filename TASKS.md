@@ -446,16 +446,17 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 - **Evidence (2026-12-04):** **R:** v6.1.1 UART header, source and documentation reviewed (V-027); fixture case selection is volatile and there is no NVS access. **H:** activated shell `host_test/run.sh -DHOST_TEST_DEMO_FAIL=OFF` passed 17/17 CTest entries, including all nine bench configurations checked with the real parser and fixture flows against fake SDK boundaries (D4 input, both PWM updates/rejections, and GPIO/LEDC initialization errors). `cd io_bench && idf.py set-target esp32 && idf.py build` passed, compiling the fixture, parser and both drivers; after the final fixture change `cd io_bench && idf.py build` passed, image 0x31f80 bytes. **T:** no flash or hardware run; menu and UART behavior on target, GPIO/PWM measurements and reset behavior remain unverified. README documents exact commands and observations. Production startup and NVS fixture unchanged; OQ-025 stress remains off.
 
 ### M2.4 ADC1 oneshot sampling
-- **Status:** Pending
+- **Status:** Implemented (2026-12-04; target checks pending)
 - **Depends:** M2.1
 - **Decisions:** P-002, OQ-015
 - **Acceptance:**
-  - Attenuation chosen and documented in `DECISIONS.md` and `README.md` including the measurable input range and the limit that full 3.3 V is not assumed.
+  - Per-ADC attenuation selected in configuration, defaulting to `12db`, documented including measurable input ranges and the limit that full 3.3 V is not assumed (OQ-015).
+  - Schema accepts only `0db`, `2.5db`, `6db`, `12db` for ADC pins and normalizes the effective value; host tests cover defaults, round trips and invalid fields.
   - ADC1 unit and configured channels initialized via `esp_adc` oneshot API; ADC2 never used; raw 12-bit values returned.
-  - A failed read is reported as a failure, never as 0; errors are rate-limited.
+  - A failed read is reported as a failure, never as 0; repeated error logging is rate-limited by the future acquisition caller.
   - On target: at least three channels read plausible values at known inputs (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-04):** **R:** v6.1.1 ADC headers, oneshot documentation and source reviewed; ESP32 datasheet ranges documented (V-028). The driver logs no read errors; rate-limiting repeated error reports belongs to M2.5, which is not yet implemented. **H:** activated shell `host_test/run.sh` passed 20/20 CTest entries (after correcting an initial test compilation error); `idf.py build`, `idf.py -C io_bench build`, and `idf.py -C target_test -DM16_OQ025_STRESS=OFF build` passed. Tests cover schema defaults/round trips/rejections, four SDK mappings, independent channels and error propagation against fakes, plus bench case and initialization error flows. **T:** no flash or hardware checks; README case `j` is prepared for three known input levels. Production startup and NVS fixture source unchanged; OQ-025 stress remains off.
 
 ### M2.5 Periodic acquisition task
 - **Status:** Pending

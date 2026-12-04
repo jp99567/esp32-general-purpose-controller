@@ -85,7 +85,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite has 13 test executables and 17 CTest entries, including `test_io_bench_cases` and `test_io_bench_runtime`. The driver and fixture flow tests compile the actual sources against fake SDK boundaries; the bench case test validates configurations with the real parser. They do not demonstrate hardware behavior. The full suite passed for the bench fixture (2026-12-04).
+The suite has 14 test executables and 20 CTest entries, including `test_adc_driver`, `test_io_bench_cases` and `test_io_bench_runtime`. The driver and fixture flow tests compile the actual sources against fake SDK boundaries; the bench case test validates configurations with the real parser. They do not demonstrate hardware behavior. The full suite passed (2026-12-04).
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -168,6 +168,7 @@ The JSON schema uses one optional shared PWM frequency/resolution pair for all P
     "resolution_bits": 10
   },
   "pins": {
+    "D34": {"function": "adc", "name": "adc0", "median_length": 5, "average_length": 10, "threshold": 0, "attenuation": "12db"},
     "D25": {"function": "pwm", "name": "pwm0", "initial_value": 0},
     "D26": {"function": "pwm", "name": "pwm1", "initial_value": 512}
   }
@@ -176,11 +177,15 @@ The JSON schema uses one optional shared PWM frequency/resolution pair for all P
 
 The shared frequency/resolution pair is validated once against the ESP32 LEDC 80 MHz APB-clock achievability rule. The M2.3 driver uses one low-speed timer, with channels assigned in board-table order and a limit of eight PWM pins; it has been host-tested and target-built, not hardware-verified.
 
+ADC inputs optionally specify `attenuation`: exactly `0db`, `2.5db`, `6db`, or `12db`. The default is `12db`; normalized JSON always includes the effective value. Other pin functions reject this field. ADC1 samples are raw 12-bit codes, not calibrated voltages; read errors do not produce samples.
+
+The [ESP32 Series Datasheet v5.3](https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf), Table 4-4, gives effective measurement ranges for its eFuse-Vref-calibrated results: 0 dB 100–950 mV, 2.5 dB 100–1250 mV, 6 dB 150–1750 mV, and 12 dB 150–2450 mV. These are not guarantees for uncalibrated raw codes or GPIO electrical limits; 3.3 V is not assumed measurable. Consult the datasheet's DC characteristics and supply limits when wiring.
+
 Configurations stored with the old per-pin PWM fields are not migrated: revalidation rejects them, and the configuration store uses the safe empty configuration while preserving the stored blob. Startup integration remains pending in M2.7.
 
 ## M2.2/M2.3 GPIO and PWM bench procedure — pending
 
-The standalone `io_bench/` fixture is **target-built, not run on hardware**. It uses the real configuration parser, board table, GPIO and PWM drivers. The production firmware still does not initialize the drivers; `target_test/` is the separate NVS fixture. The bench fixture does not access NVS. On startup it waits for one case key before configuring any application GPIO; after a reset it waits for the key again. It initializes both drivers once, and prints `BENCH READY` only after both succeed. `BENCH ERROR` stops the fixture; initialization can leave partial hardware setup, so power off before rewiring. It uses UART0 at 115200 baud and has no network.
+The standalone `io_bench/` fixture is **target-built, not run on hardware**. It uses the real configuration parser, board table, GPIO, PWM and ADC drivers. The production firmware still does not initialize the drivers; `target_test/` is the separate NVS fixture. The bench fixture does not access NVS. On startup it waits for one case key before configuring any application GPIO; after a reset it waits for the key again. It initializes each driver once, and prints `BENCH READY` only after all succeed. `BENCH ERROR` stops the fixture; initialization can leave partial hardware setup, so power off before rewiring. It uses UART0 at 115200 baud and has no network.
 
 Build commands (**verified**, 2026-12-04, ESP-IDF v6.1.1; from repository root):
 
@@ -211,6 +216,7 @@ At the menu, press the single lowercase case key; no Enter is required. After `B
 | `g` | D25/D26 PWM, default 1 kHz/10 bits | initial 25% / 50%; `u` sets D25 to 768 (75%); `x` rejects 1024 |
 | `h` | D25/D26 PWM, 2 kHz/12 bits | initial 25% / 50%; `u` sets D25 to 3072 (75%); `x` rejects 4096 |
 | `i` | D4 PWM, default 1 kHz/10 bits | initial 512 (50%) |
+| `j` | D32/D33/D34 ADC, 0/6/12 dB | `r` reports three raw 12-bit readings |
 
 Use a 3.3 V-compatible scope or logic analyzer and a high-impedance voltmeter with their grounds connected to board GND. Inspect the board wiring first, especially D4; do not connect an unknown circuit or drive a pin already driven by another source. Keep outputs unloaded except for probes. Power off when changing connections or configurations. For inputs use a known 3.3 V or GND level through a suitable resistor (e.g. 10 kΩ); never apply 5 V or tie an output to a supply. For startup/reset observations trigger the scope on reset and also inspect the steady state after initialization: the GPIO latch preload does not guarantee a level during boot. A clean boot means the harness reaches its ready indication without reset loops or errors.
 
@@ -221,6 +227,10 @@ Use a 3.3 V-compatible scope or logic analyzer and a high-impedance voltmeter wi
 5. **D4 PWM/reset:** select `i` separately, measure D4 at approximately 1 kHz and 50%, then reset, reselect `i` and confirm a clean boot and the same output. Do not retain input wiring when D4 is an output.
 
 These are pending hardware checks, not observations. Scope duty is high-time divided by period; allow for instrument accuracy and LEDC timer quantization, and record actual values. Network-start ordering is a separate M2.7 integration check.
+
+### M2.4 ADC bench check — pending
+
+Use the build, authorized flash, monitor and case-selection commands above. With power off, connect a common ground and three independently adjustable, current-limited DC sources to D32, D33 and D34; verify the wiring and sources with a voltmeter. Keep each source within the board's supply and GPIO electrical limits, and avoid energizing inputs while the board is unpowered. Power up, set D32 to 0.5 V (0 dB), D33 to 1.0 V (6 dB), and D34 to 2.0 V (12 dB), and verify each voltage at the pin. Select `j`; expect `BENCH READY j`, then press `r`. Expect one `BENCH ADC <pin> = <code>` line for each of D32, D33 and D34, with plausible codes from 0 to 4095 and no `BENCH ERROR`. Record actual voltages, codes, board and instrument details; do not infer calibrated voltage from raw codes. Change each input separately within its range and check that its code responds without cross-channel changes beyond noise; repeat after reset and reselecting `j`. No readings or tolerances have been measured.
 
 ## Configuration, protocol and commissioning
 

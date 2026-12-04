@@ -32,7 +32,7 @@ extern "C" void tearDown(void) {}
 
 static void test_cases_are_valid_and_isolated(void)
 {
-    TEST_ASSERT_EQUAL_UINT32(sizeof(expected) / sizeof(expected[0]), sizeof(bench::kCases) / sizeof(bench::kCases[0]));
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expected) / sizeof(expected[0]) + 1, sizeof(bench::kCases) / sizeof(bench::kCases[0]));
     TEST_ASSERT_NULL(bench::find_case('?'));
     for (const auto &want : expected) {
         const auto *item = bench::find_case(want.key);
@@ -68,6 +68,14 @@ static void test_cases_are_valid_and_isolated(void)
             TEST_ASSERT_NULL(item->pwm);
         }
     }
+    const auto *adc_case = bench::find_case('j');
+    TEST_ASSERT_NOT_NULL(adc_case);
+    TEST_ASSERT_TRUE(adc_case->adc);
+    const auto parsed = app_config::parse(adc_case->json);
+    TEST_ASSERT_TRUE_MESSAGE(parsed.ok, parsed.error.c_str());
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db0), static_cast<int>(parsed.config.pins[index("D32")].attenuation));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db6), static_cast<int>(parsed.config.pins[index("D33")].attenuation));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(app_config::AdcAttenuation::Db12), static_cast<int>(parsed.config.pins[index("D34")].attenuation));
 }
 
 int main(void)

@@ -33,6 +33,17 @@ const char *pull_name(board::Pull p)
     return "";
 }
 
+const char *attenuation_name(AdcAttenuation a)
+{
+    switch (a) {
+    case AdcAttenuation::Db0: return "0db";
+    case AdcAttenuation::Db2_5: return "2.5db";
+    case AdcAttenuation::Db6: return "6db";
+    case AdcAttenuation::Db12: return "12db";
+    }
+    return "";
+}
+
 // Text from the input is only echoed in an error message when it is a syntactically valid name.
 std::string quoted(std::string_view text)
 {
@@ -40,6 +51,23 @@ std::string quoted(std::string_view text)
 }
 
 std::string_view key_of(const cJSON *item) { return item->string != nullptr ? std::string_view(item->string) : std::string_view(); }
+
+// cJSON stores strings as NUL-terminated text, so an escaped NUL would hide a suffix from validation.
+bool has_escaped_nul(std::string_view json)
+{
+    bool in_string = false;
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        if (json[i] == '"' && !in_string) {
+            in_string = true;
+        } else if (json[i] == '"' && in_string) {
+            in_string = false;
+        } else if (in_string && json[i] == '\\' && i + 1 < json.size()) {
+            if (json.substr(i + 1, 5) == "u0000") return true;
+            ++i;
+        }
+    }
+    return false;
+}
 
 bool check_duplicates(const cJSON *object, const std::string &where, std::string &error)
 {
@@ -169,7 +197,7 @@ bool parse_pin(const cJSON *entry, Configuration &config, std::string &error)
     bool keys_ok = false;
     switch (function) {
     case board::Function::Adc:
-        keys_ok = check_unknown(entry, {"function", "name", "median_length", "average_length", "threshold"}, where, error);
+        keys_ok = check_unknown(entry, {"function", "name", "median_length", "average_length", "threshold", "attenuation"}, where, error);
         break;
     case board::Function::DigitalInput:
         keys_ok = check_unknown(entry, {"function", "name", "debounce_scans", "pull"}, where, error);
@@ -230,6 +258,15 @@ bool parse_pin(const cJSON *entry, Configuration &config, std::string &error)
         const auto h = block_filter::validate_threshold(v ? *v : block_filter::kDefaultThreshold);
         if (!h) { error = range_error(where, "threshold", "0..2147483646"); return false; }
         pin.threshold = *h;
+        std::string_view attenuation;
+        if (!read_string(entry, "attenuation", false, where, attenuation, error)) return false;
+        if (cJSON_GetObjectItemCaseSensitive(entry, "attenuation") != nullptr) {
+            if (attenuation == "0db") pin.attenuation = AdcAttenuation::Db0;
+            else if (attenuation == "2.5db") pin.attenuation = AdcAttenuation::Db2_5;
+            else if (attenuation == "6db") pin.attenuation = AdcAttenuation::Db6;
+            else if (attenuation == "12db") pin.attenuation = AdcAttenuation::Db12;
+            else { error = where + ": attenuation must be \"0db\", \"2.5db\", \"6db\" or \"12db\""; return false; }
+        }
         break;
     }
     case board::Function::DigitalInput: {
@@ -407,6 +444,9 @@ std::optional<std::string> serialize(const Configuration &config)
             append_u(out, p.average_length);
             out += ",\"threshold\":";
             append_u(out, p.threshold);
+            out += ",\"attenuation\":\"";
+            out += attenuation_name(p.attenuation);
+            out += '"';
             break;
         case board::Function::DigitalInput:
             out += ",\"debounce_scans\":";
@@ -440,7 +480,7 @@ ParseResult parse(std::string_view json)
         result.error = "configuration larger than 8192 bytes";
         return result;
     }
-    if (json.find('\0') != std::string_view::npos) {
+    if (json.find('\0') != std::string_view::npos || has_escaped_nul(json)) {
         result.error = "configuration contains a NUL byte";
         return result;
     }

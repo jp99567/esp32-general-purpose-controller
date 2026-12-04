@@ -38,6 +38,8 @@ enum class PwmPairStatus : uint8_t {
     TooSlow,  // frequency x 2^resolution is too low for the divider range: increase frequency_hz or resolution_bits
 };
 
+enum class AdcAttenuation : uint8_t { Db0, Db2_5, Db6, Db12 };
+
 // The driver's achievability rule for a low-speed timer on the APB clock, in 64-bit arithmetic (ledc.c computes
 // freq_hz * precision in 32 bits and can wrap, so pairs are rejected here before the driver is ever called):
 // divider = ((80,000,000 << 8) + f * 2^bits / 2) / (f * 2^bits) must be in 256..0x3FFFF, i.e. 78,126 <= f * 2^bits <= 80,156,555.
@@ -81,6 +83,7 @@ struct PinConfig {
     uint8_t median_length = 0;      // adc: normalized (odd)
     uint16_t average_length = 0;    // adc
     uint32_t threshold = 0;         // adc: H
+    AdcAttenuation attenuation = AdcAttenuation::Db12;  // adc
     uint32_t debounce_scans = 0;    // digital_input
     board::Pull pull = board::Pull::None;  // digital_input
     uint32_t initial_value = 0;     // digital_output (0/1), pwm (0 .. 2^shared bits - 1)

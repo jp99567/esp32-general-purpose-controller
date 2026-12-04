@@ -2,6 +2,7 @@
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "driver/uart.h"
+#include "esp_adc/adc_oneshot.h"
 #include "freertos/semphr.h"
 
 #include <cstring>
@@ -13,7 +14,21 @@ const char *script;
 const char *scenario;
 int gpio_configs, gpio_reads, timers, channels, sets, updates, duty, lock_depth;
 bool fail_timer, fail_gpio, before_selection;
+int adc_configs, adc_reads;
+bool fail_adc;
 }
+
+struct adc_oneshot_unit_ctx_t {};
+adc_oneshot_unit_ctx_t adc_unit;
+esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t *, adc_oneshot_unit_handle_t *out)
+{
+    if (fail_adc) return 77;
+    *out = &adc_unit;
+    return ESP_OK;
+}
+esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t, adc_channel_t, const adc_oneshot_chan_cfg_t *) { ++adc_configs; return ESP_OK; }
+esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t, adc_channel_t, int *out) { ++adc_reads; *out = 456; return ESP_OK; }
+esp_err_t adc_oneshot_del_unit(adc_oneshot_unit_handle_t) { return ESP_OK; }
 
 const char *esp_err_to_name(esp_err_t err) { return err == ESP_ERR_INVALID_ARG ? "ESP_ERR_INVALID_ARG" : "ERROR"; }
 esp_err_t uart_driver_install(uart_port_t, int, int, int, void *, int) { return ESP_OK; }
@@ -60,10 +75,16 @@ static void test_fixture_flow(void)
     else if (std::strcmp(scenario, "gpioerror") == 0) { script = "?br"; fail_gpio = true; }
     else if (std::strcmp(scenario, "default") == 0) script = "?gux";
     else if (std::strcmp(scenario, "nondefault") == 0) script = "?hux";
+    else if (std::strcmp(scenario, "adc") == 0) script = "?jr";
+    else if (std::strcmp(scenario, "adcerror") == 0) { script = "?jr"; fail_adc = true; }
     else { script = "?gux"; fail_timer = true; }
     app_main();
     TEST_ASSERT_FALSE(before_selection);
-    if (std::strcmp(scenario, "input") == 0 || fail_gpio) {
+    if (std::strcmp(scenario, "adc") == 0 || fail_adc) {
+        TEST_ASSERT_EQUAL_INT(fail_adc ? 0 : 3, adc_configs);
+        TEST_ASSERT_EQUAL_INT(fail_adc ? 0 : 3, adc_reads);
+        if (fail_adc) TEST_ASSERT_EQUAL_CHAR('r', *script);
+    } else if (std::strcmp(scenario, "input") == 0 || fail_gpio) {
         TEST_ASSERT_EQUAL_INT(1, gpio_configs);
         TEST_ASSERT_EQUAL_INT(fail_gpio ? 0 : 1, gpio_reads);
         TEST_ASSERT_EQUAL_INT(0, timers);
