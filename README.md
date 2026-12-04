@@ -85,7 +85,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite has 11 test executables: `test_smoke`, `test_board`, `test_block_filter`, `test_filter_params`, `test_publication`, `test_debounce`, `test_config`, `test_config_store`, `test_pwm_resources`, `test_digital_driver` and `test_pwm_driver`. The driver tests compile the actual driver sources against fake SDK boundaries; they do not demonstrate hardware behavior. The configuration, PWM-resource and persistence tests also compile the component's own sources. The full suite passed in M2.3 (2026-12-04).
+The suite has 13 test executables and 17 CTest entries, including `test_io_bench_cases` and `test_io_bench_runtime`. The driver and fixture flow tests compile the actual sources against fake SDK boundaries; the bench case test validates configurations with the real parser. They do not demonstrate hardware behavior. The full suite passed for the bench fixture (2026-12-04).
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -180,17 +180,45 @@ Configurations stored with the old per-pin PWM fields are not migrated: revalida
 
 ## M2.2/M2.3 GPIO and PWM bench procedure — pending
 
-**Prerequisite:** the current main firmware does not initialize these drivers, and `target_test/` is the NVS fixture, not an I/O harness. Before this procedure can be executed, a separate test harness or M2.7 integration must load each configuration below, call `Digital::initialize` and `Pwm::initialize` once, report all errors, read inputs through `Digital::read`, and support `Pwm::write` by board-table index. Stop on any initialization error; it may leave partially configured pins. Keep the driver instances alive and give the PWM driver exclusive ownership of its timer and channels. This harness is not provided or verified yet. Flashing requires separate authorization; do not erase flash. Record the firmware/harness revision, board, wiring, instrument, actual measurements and any driver errors for every case.
+The standalone `io_bench/` fixture is **target-built, not run on hardware**. It uses the real configuration parser, board table, GPIO and PWM drivers. The production firmware still does not initialize the drivers; `target_test/` is the separate NVS fixture. The bench fixture does not access NVS. On startup it waits for one case key before configuring any application GPIO; after a reset it waits for the key again. It initializes both drivers once, and prints `BENCH READY` only after both succeed. `BENCH ERROR` stops the fixture; initialization can leave partial hardware setup, so power off before rewiring. It uses UART0 at 115200 baud and has no network.
+
+Build commands (**verified**, 2026-12-04, ESP-IDF v6.1.1; from repository root):
+
+```sh
+. ~/.espressif/tools/activate_idf_v6.1.1.sh
+cd io_bench
+idf.py set-target esp32
+idf.py build
+```
+
+Only after separate flash authorization and wiring inspection, from `io_bench/`:
+
+```sh
+idf.py -p <PORT> flash
+idf.py -p <PORT> monitor
+```
+
+The flash and monitor steps for this fixture are **pending**, not verified. Flash replaces the main application but does not intentionally erase NVS. Exit monitor with Ctrl+]; restore the main firmware only when authorized (`cd .. && idf.py -p <PORT> flash`). Never use `erase-flash`.
+
+At the menu, press the single lowercase case key; no Enter is required. After `BENCH READY`, press `r` for a raw input reading, `u` for the specified PWM update, or `x` to test rejection of the first invalid duty. The fixture prints the result. Reset and reselect the **same** key to check initialization after reset; it does not persist the selection. To change cases, power off, change wiring, power on and select the new key. Record the fixture revision, board, wiring, instrument, actual measurements and any errors for every case.
+
+| Key | Case | Expected after ready |
+|---|---|---|
+| `a` | D18 input, pull none | `r` reports the externally applied 0 or 1 |
+| `b` | D4 input, pull none | `r` reports the externally applied 0 or 1 |
+| `c` / `d` | D19 output, initial 0 / 1 | low / high respectively |
+| `e` / `f` | D4 output, initial 0 / 1 | low / high respectively |
+| `g` | D25/D26 PWM, default 1 kHz/10 bits | initial 25% / 50%; `u` sets D25 to 768 (75%); `x` rejects 1024 |
+| `h` | D25/D26 PWM, 2 kHz/12 bits | initial 25% / 50%; `u` sets D25 to 3072 (75%); `x` rejects 4096 |
+| `i` | D4 PWM, default 1 kHz/10 bits | initial 512 (50%) |
 
 Use a 3.3 V-compatible scope or logic analyzer and a high-impedance voltmeter with their grounds connected to board GND. Inspect the board wiring first, especially D4; do not connect an unknown circuit or drive a pin already driven by another source. Keep outputs unloaded except for probes. Power off when changing connections or configurations. For inputs use a known 3.3 V or GND level through a suitable resistor (e.g. 10 kΩ); never apply 5 V or tie an output to a supply. For startup/reset observations trigger the scope on reset and also inspect the steady state after initialization: the GPIO latch preload does not guarantee a level during boot. A clean boot means the harness reaches its ready indication without reset loops or errors.
 
-Each configuration below has `version: 1`, `scan_interval_ms: 10`, and the listed `pins`; omit `pwm` for the default pair. Run cases separately, rebooting after each configuration change:
-
-1. **Digital input:** `D18` as `{"function":"digital_input","name":"in","debounce_scans":1,"pull":"none"}`. With the pin connected through the resistor to GND, `read` must report 0; power off, move it to 3V3, reboot and expect 1. Repeat with `D4` substituted for `D18`, checking a clean boot and both readings after each reset.
-2. **Digital output:** `D19` as `{"function":"digital_output","name":"out","initial_value":0}`. Probe D19 and reset; after ready it must be low. Repeat in a separate configuration with `initial_value: 1`, expecting high. Repeat both configurations on `D4`, checking clean boots and output levels across resets. Report any boot-time transitions separately; do not assume preload controls the entire reset interval.
-3. **PWM default:** `D25` as `{"function":"pwm","name":"p0","initial_value":256}` and `D26` as `{"function":"pwm","name":"p1","initial_value":512}`. After ready, measure both: approximately 1 kHz, 25% and 50% respectively. Write 768 to D25 and expect 75% without changing D26; 1024 must be rejected. Reset and verify both initial duties return.
-4. **PWM non-default:** use the same pins with top-level `pwm: {"frequency_hz":2000,"resolution_bits":12}` and initial duties 1024 and 2048. Measure approximately 2 kHz, 25% and 50%; write 3072 to D25 and expect 75% without changing D26; 4096 must be rejected. Reset and verify both initial duties return.
-5. **D4 PWM/reset:** in a separate configuration use D4 alone as `{"function":"pwm","name":"p4","initial_value":512}` with the default pair. Measure approximately 1 kHz and 50%, then reset and confirm a clean boot and the same output. Do not retain input wiring when D4 is an output.
+1. **Digital input:** with power off, connect D18 through the resistor to GND, then power on, select `a` and press `r`: expect `BENCH INPUT D18 = 0`. Power off, move it to 3V3, reboot, reselect `a` and expect 1. Repeat with `b` and D4, checking clean boots and both readings across resets.
+2. **Digital output:** select `c` and probe D19; after ready it must be low. Reset, reselect `c` and check again. Repeat with `d` (high), then separately with `e` and `f` on D4. Report any boot-time transitions separately; preload does not control the entire reset interval.
+3. **PWM default:** select `g`. Measure D25/D26 at approximately 1 kHz and 25%/50%. Press `u`, expect `BENCH PWM D25 duty 768 applied` and 75% on D25, with D26 unchanged. Press `x`, expect rejection with `ESP_ERR_INVALID_ARG` and no duty change. Reset, reselect `g` and verify both initial duties return.
+4. **PWM non-default:** select `h`. Measure D25/D26 at approximately 2 kHz and 25%/50%. Press `u`, expect D25 duty 3072 and 75%, with D26 unchanged. Press `x`, expect 4096 rejected with `ESP_ERR_INVALID_ARG` and no duty change. Reset, reselect `h` and verify both initial duties return.
+5. **D4 PWM/reset:** select `i` separately, measure D4 at approximately 1 kHz and 50%, then reset, reselect `i` and confirm a clean boot and the same output. Do not retain input wiring when D4 is an output.
 
 These are pending hardware checks, not observations. Scope duty is high-time divided by period; allow for instrument accuracy and LEDC timer quantization, and record actual values. Network-start ordering is a separate M2.7 integration check.
 

@@ -75,3 +75,7 @@ monitor_*.txt
 # --- M1.6 target-check project (separate ESP-IDF project; build output and fetched components are not tracked) ---
 /target_test/build/
 /target_test/managed_components/
+
+# --- GPIO/PWM bench project ---
+/io_bench/build/
+/io_bench/managed_components/
