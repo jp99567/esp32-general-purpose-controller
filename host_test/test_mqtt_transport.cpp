@@ -23,8 +23,9 @@ void *handler_arg;
 TickType_t ticks;
 int next_id = 100;
 int starts, stops, subscribed, received_outputs, loops;
-uint16_t adc_value = 4;
-bool changed, disconnected;
+uint16_t adc_value = 0;
+int snapshots;
+bool changed, disconnected, early_adc;
 esp_mqtt_client_config_t client_config{};
 void event(int id, esp_mqtt_event_t &e) { handler(handler_arg, nullptr, id, &e); }
 void command(const char *payload)
@@ -73,6 +74,7 @@ int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t, const char *topic, const c
 {
     published.push_back({topic, std::string(data, len), qos, retain});
     const int id = ++next_id;
+    if (published.back().topic == "home/iodev/node/adc" && published.back().value == "0") adc_value = 4;
     if (published.back().topic == "home/iodev/node/adc" && published.back().value == "4") {
         adc_value = 9;
         changed = true;
@@ -110,6 +112,13 @@ void vQueueDelete(QueueHandle_t) {}
 acquisition::Snapshot acquisition::Acquisition::snapshot()
 {
     acquisition::Snapshot s{};
+    ++snapshots;
+    if (snapshots <= 3) {
+        for (const auto &p : published) if (p.topic == "home/iodev/node/adc") early_adc = true;
+    } else {
+        s.valid |= uint32_t{1};
+    }
+    s.valid |= uint32_t{1} << 2;
     s.values[0] = adc_value;
     return s;
 }
@@ -126,9 +135,14 @@ static void test_integrated_session()
 {
     app_config::Configuration config;
     config.pins[0].used = true; config.pins[0].function = board::Function::Adc;
+    config.pins[0].threshold = 10;
     std::strcpy(config.pins[0].name, "adc");
     config.pins[1].used = true; config.pins[1].function = board::Function::DigitalOutput;
     std::strcpy(config.pins[1].name, "out");
+    config.pins[2].used = true; config.pins[2].function = board::Function::DigitalInput;
+    std::strcpy(config.pins[2].name, "in");
+    config.pins[3].used = true; config.pins[3].function = board::Function::Adc;
+    std::strcpy(config.pins[3].name, "unready");
     io_driver::Digital digital;
     io_driver::Pwm pwm;
     io_driver::Adc adc;
@@ -154,13 +168,22 @@ static void test_integrated_session()
     TEST_ASSERT_TRUE(published.size() >= 5);
     TEST_ASSERT_EQUAL_STRING("home/iodev/node/availability", published[0].topic.c_str());
     TEST_ASSERT_EQUAL_STRING("1", published[0].value.c_str());
-    bool fresh = false;
+    bool fresh = false, first_zero = false, digital_before_adc = false;
     for (const auto &p : published) {
         TEST_ASSERT_EQUAL_INT(1, p.qos);
         TEST_ASSERT_EQUAL_INT(1, p.retain);
         TEST_ASSERT_NOT_EQUAL(0, p.topic.compare("home/iodev/node/out"));
+        TEST_ASSERT_NOT_EQUAL(0, p.topic.compare("home/iodev/node/unready"));
+        if (p.topic == "home/iodev/node/in" && !first_zero) digital_before_adc = true;
+        if (p.topic == "home/iodev/node/adc" && !first_zero) {
+            TEST_ASSERT_EQUAL_STRING("0", p.value.c_str());
+            first_zero = true;
+        }
         if (p.topic == "home/iodev/node/adc" && p.value == "25") fresh = true;
     }
+    TEST_ASSERT_TRUE(first_zero);
+    TEST_ASSERT_TRUE(digital_before_adc);
+    TEST_ASSERT_FALSE(early_adc);
     TEST_ASSERT_TRUE(fresh);
 }
 

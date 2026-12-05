@@ -31,7 +31,7 @@ Date format: YYYY-MM-DD. Add new entries at the end of their section; do not ren
 | C-003 | Average length M: 1–65535 (unsigned 16-bit); 0 and out-of-range rejected. | §2.2, §11 |
 | C-004 | Integer raw values; publish only when `abs(new − last_published) > H` (strict); H nonnegative integer, default 0. | §2.2, §11 |
 | C-005 | One common positive scan interval T for all enabled ADC and digital inputs. | §2.2, §11 |
-| C-006 | ADC result initialized to 0; flush publishes latest completed result (0 if none), never partial, never resets filters. | §2.2 |
+| C-006 | ADC result initialized to 0; flush publishes latest completed result (0 if none), never partial, never resets filters. **MQTT publication before the first completed result is superseded by C-052.** | §2.2 |
 | C-007 | Digital input debounce = positive integer number of consecutive scans; 1 = immediate; publish on debounced change and flush. | §2.3, §11 |
 | C-008 | Each output has a configurable initial value, default 0; outputs strictly one-way (no state topic, no ack, not in flush); outputs preserved during network loss. | §2.4, §3, §11 |
 | C-009 | Board printed labels are used in configuration and resolved at the config boundary to native ESP-IDF GPIO identifiers; board mapping separate from core. | §1, §2.1, §11 |
@@ -77,6 +77,7 @@ Date format: YYYY-MM-DD. Add new entries at the end of their section; do not ren
 | C-049 | **Shared PWM settings and one timer.** Every PWM pin uses one shared frequency/resolution pair in an optional top-level `pwm` object; missing frequency and resolution default independently to 1,000 Hz and 10 bits. Normalized JSON always writes the effective pair once. PWM pins retain separate names and initial duties (default 0, range 0…2^resolution_bits−1); legacy per-pin frequency/resolution fields are unknown and rejected. Validate the shared pair once using the existing 80 MHz APB LEDC achievability rule and its 1…40,000,000 Hz / 1…20 bit bounds. Use one low-speed timer for all PWM pins; retain the eight-channel maximum. Remove multi-timer planning and timer-conflict checks. M2.3 will configure that timer once and assign channels in board-table order. | User, 2026-11-30 |
 | C-050 | **Provisioning (resolves OQ-002/OQ-003):** native SoftAP, Security 2 (SRP6a), and pinned Espressif `esp_prov` CLI as the primary client. Each device has a unique random password entered at the client's hidden prompt; its generated salt and verifier are installed through a documented local setup step in a dedicated NVS namespace. No production credentials or shared defaults in source, logs, or command history. Missing Wi-Fi credentials and valid verifier requires setup while console and local I/O remain available. **Superseded by C-051.** | User, 2026-12-04 |
 | C-051 | **Serial Wi-Fi commissioning replaces SoftAP.** The user requested skipping SoftAP and using serial-oriented Wi-Fi credential handling, while retaining SDK-managed Wi-Fi flash storage. This supersedes C-021 and C-050 for the active implementation and deviates from PLAN §4's native-provisioning default and §11's exclusion of custom provisioning; PLAN.md remains unchanged. | User, 2026-12-05 |
+| C-052 | **MQTT input validity:** digital startup state is valid; each ADC becomes valid only after its first completed filter result. MQTT skips invalid inputs, retaining the per-input flush until valid, then publishes even zero or a below-threshold result. Subsequent read errors and outages preserve the last valid result. | User, 2026-12-05 |
 
 Q-017 (explicit reboot activation) is recorded as C-010. IDs P-006…P-013 were retired when their content moved here.
 
@@ -208,6 +209,7 @@ User-directed deviations are recorded below with their decisions and dates. `PLA
 7. **`AGENTS.md` milestone order:** user authorized M3.1, M3.3 and M3.5 on 2026-12-04 while M2.9 target evidence remains pending. This is not a waiver of the M2 hardware gate.
 8. **`PLAN.md` §4 and §11 provisioning:** user requested serial Wi-Fi credential handling in place of SoftAP on 2026-12-05 (C-051). A local console command rather than native SoftAP provisioning is used; Wi-Fi storage remains ESP-IDF-managed. This is not authorization for Bluetooth or remote credential changes.
 9. **`AGENTS.md` task sequencing:** on 2026-12-05 the user authorized bundling M4.1–M4.4 in dependency order, with a single integrated build and host-test run; M3 hardware checks and M4.5–M4.6 remain deferred.
+10. **`PLAN.md` §2.2 (Required):** per user direction C-052, MQTT does not flush the initial placeholder 0 for an ADC that has not completed a filter result; the first valid result, including 0, is flushed when available. Internal filter initialization remains 0.
 
 No other deviations from the specification are recorded.
 

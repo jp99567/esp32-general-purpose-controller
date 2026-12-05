@@ -37,6 +37,7 @@ static void test_independent_inputs_and_partial_blocks()
     TEST_ASSERT_TRUE(core.initialize(config));
     TEST_ASSERT_FALSE(core.initialize(config));
     TEST_ASSERT_FALSE(core.snapshot().inputs & (uint32_t{1} << index("D19")));
+    TEST_ASSERT_EQUAL_UINT32(uint32_t{1} << index("D18"), core.snapshot().valid);
     core.adc_sample(index("D32"), 100);
     core.adc_sample(index("D33"), 50);
     core.adc_sample(index("D34"), 400);
@@ -46,6 +47,7 @@ static void test_independent_inputs_and_partial_blocks()
     TEST_ASSERT_EQUAL_UINT16(0, partial.values[index("D33")]);
     TEST_ASSERT_EQUAL_UINT16(400, partial.values[index("D34")]);
     TEST_ASSERT_EQUAL_UINT16(0, partial.values[index("D18")]);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t{1} << index("D18")) | (uint32_t{1} << index("D34")), partial.valid);
     core.adc_sample(index("D32"), 300);
     core.adc_sample(index("D33"), 250);
     core.adc_sample(index("D33"), 150);
@@ -53,8 +55,10 @@ static void test_independent_inputs_and_partial_blocks()
     TEST_ASSERT_EQUAL_UINT16(200, core.snapshot().values[index("D32")]);
     TEST_ASSERT_EQUAL_UINT16(150, core.snapshot().values[index("D33")]);
     TEST_ASSERT_EQUAL_UINT16(1, core.snapshot().values[index("D18")]);
+    TEST_ASSERT_EQUAL_UINT32(core.snapshot().inputs, core.snapshot().valid);
     core.adc_sample(index("D34"), 4096);
     TEST_ASSERT_EQUAL_UINT16(400, core.snapshot().values[index("D34")]);
+    TEST_ASSERT_EQUAL_UINT32(core.snapshot().inputs, core.snapshot().valid);
 }
 
 static void test_invalid_configuration_rejected()
@@ -69,11 +73,28 @@ static void test_invalid_configuration_rejected()
     TEST_ASSERT_FALSE(bad_length.initialize(config));
 }
 
+static void test_first_zero_requires_a_complete_block()
+{
+    app_config::Configuration config;
+    const auto pin = index("D34");
+    auto &adc = config.pins[pin];
+    adc.used = true; adc.function = board::Function::Adc; adc.median_length = 1; adc.average_length = 2;
+    acquisition::Core core;
+    TEST_ASSERT_TRUE(core.initialize(config));
+    TEST_ASSERT_FALSE(core.adc_sample(pin, 0));
+    TEST_ASSERT_FALSE(core.adc_sample(pin, 4096));
+    TEST_ASSERT_FALSE(core.snapshot().valid & (uint32_t{1} << pin));
+    TEST_ASSERT_TRUE(core.adc_sample(pin, 0));
+    TEST_ASSERT_TRUE(core.snapshot().valid & (uint32_t{1} << pin));
+    TEST_ASSERT_EQUAL_UINT16(0, core.snapshot().values[pin]);
+}
+
 int main()
 {
     UNITY_BEGIN();
     RUN_TEST(test_skip_slots_and_wrap);
     RUN_TEST(test_independent_inputs_and_partial_blocks);
+    RUN_TEST(test_first_zero_requires_a_complete_block);
     RUN_TEST(test_invalid_configuration_rejected);
     return UNITY_END();
 }

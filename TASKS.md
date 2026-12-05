@@ -666,6 +666,7 @@ Gate (PLAN §9): broker confirms QoS/retain; no output state topics; duplicate o
   - Broker observation confirms topics, payload format, QoS and retain flag (T).
 - **Verify at:** T
 - **Evidence (2026-12-05):** **R:** worker polls bounded latest completed snapshots, keeping MQTT outside acquisition; one unacknowledged message per input and accepted-enqueue baseline tracking. Intermediate changes can be coalesced. **H:** same build and 45/45 host suite as M4.1; publication logic tests cover strict threshold, enqueue failure, in-flight ordering and reconnect; transport fake covers input flush and change while in flight. **T:** no broker observation or acquisition outage evidence; retained QoS and actual timing remain pending.
+- **First-reading follow-up (2026-12-05, C-052):** **R:** snapshots mark digital inputs valid at startup and ADCs valid only after completed successful-sample blocks; read failures do not clear validity or replace completed values. **H:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build && host_test/run.sh` passed; firmware image `0x1049b0`, host suite 45/45 entries. After adding a zero-result filter-boundary case, `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` again passed 45/45. Core/runtime tests check partial blocks, invalid/failed samples, first valid zero and preservation after read failure; MQTT fake checks an unready ADC is not published while digital input is, then publishes the first zero despite a nonzero threshold. **T:** no flash or broker smoke test; first-reading behavior remains hardware-unverified.
 
 ### M4.3 Output subscriptions and dispatch
 - **Status:** Implemented (2026-12-05; hardware verification pending)
@@ -687,6 +688,7 @@ Gate (PLAN §9): broker confirms QoS/retain; no output state topics; duplicate o
   - Reconnect flush sends latest values only; no stale replay observed (T).
 - **Verify at:** T
 - **Evidence (2026-12-05):** **R:** worker stops disconnected clients to clear old outbox before restarting; snapshots bypass thresholds on reconnect, with post-ack reconciliation for changes during flush even below threshold. **H:** same build and 45/45 host suite as M4.1; fake session exercises reconnect and fresh value, and logic tests cover a below-threshold concurrent change. **T:** no broker outage, retransmission, stale replay or fresh flush observed; M4.5 and M4.6 remain pending.
+- **First-reading follow-up (2026-12-05, C-052):** **R/H:** invalid channels do not consume their pending flush; first valid zero is sent and the fake reconnect flushes a valid latest value while a never-ready second ADC remains unpublished. Build and 45/45 host results are recorded under M4.2 above. **T:** reconnect and ADC readiness await the broker smoke test.
 
 ### M4.5 Experimental verification of ESP-MQTT outbox and reconnect behavior
 - **Status:** Pending

@@ -15,6 +15,7 @@ namespace acquisition {
 struct Snapshot {
     std::array<uint16_t, app_config::kPinCount> values{};
     uint32_t inputs = 0;
+    uint32_t valid = 0;
     uint64_t overruns = 0;
     uint64_t read_errors = 0;
 #if CONFIG_M2_BENCH_DIAGNOSTICS

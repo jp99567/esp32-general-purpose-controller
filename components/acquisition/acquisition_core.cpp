@@ -23,6 +23,7 @@ bool Core::initialize(const app_config::Configuration &config)
                 !debounce::validate_debounce_scans(pin.debounce_scans)) return false;
             debouncers_[i].emplace(pin.debounce_scans);
             snapshot_.inputs |= uint32_t{1} << i;
+            snapshot_.valid |= uint32_t{1} << i;
         }
     }
     return true;
@@ -34,6 +35,7 @@ bool Core::adc_sample(std::size_t pin, uint16_t value)
     auto &filter = *filters_[static_cast<std::size_t>(filter_index_[pin])];
     if (!filter.add_sample(value)) return false;
     snapshot_.values[pin] = filter.latest();
+    snapshot_.valid |= uint32_t{1} << pin;
     return true;
 }
 

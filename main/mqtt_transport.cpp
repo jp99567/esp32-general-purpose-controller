@@ -288,6 +288,7 @@ void run(void *)
                 recycle = true;
                 break;
             }
+            if (!(snapshot.valid & (uint32_t{1} << i))) continue;
             publications.reconcile(i, snapshot.values[i]);
             if (!publications.should_send(i, snapshot.values[i])) continue;
             char payload[6];
