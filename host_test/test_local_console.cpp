@@ -28,6 +28,9 @@ int writes;
 int resets;
 int restarts;
 esp_err_t reset_result;
+esp_err_t set_result;
+int wifi_sets;
+std::string saved_ssid, saved_password;
 std::string logs;
 }
 
@@ -45,6 +48,12 @@ const char *wifi_status() { return "test"; }
 namespace wifi_lifecycle {
 const char *status() { return wifi_status(); }
 esp_err_t reset_credentials() { ++resets; return reset_result; }
+esp_err_t set_credentials(const char *ssid, const char *password) {
+    ++wifi_sets;
+    saved_ssid = ssid;
+    saved_password = password;
+    return set_result;
+}
 }
 const char *esp_err_to_name(esp_err_t) { return "TEST_ERROR"; }
 config_store::NvsStorage::~NvsStorage() {}
@@ -158,18 +167,24 @@ static void test_commands_and_input_boundaries()
     TEST_ASSERT_EQUAL_INT(1, writes);
 }
 
-static void test_provisioning_command_redaction()
+static void test_wifi_set()
 {
-    const std::string credential(32, '1');
-    const std::string verifier(768, '2');
-    const auto result = run_line("prov_set " + credential + verifier + "\n");
-    TEST_ASSERT_NOT_NULL(std::strstr(result.c_str(), "OK reboot required"));
-    TEST_ASSERT_NULL(std::strstr(result.c_str(), credential.c_str()));
-    TEST_ASSERT_NULL(std::strstr(logs.c_str(), credential.c_str()));
-    const int before = writes;
-    const auto invalid = run_line("prov_set 1234\n");
-    TEST_ASSERT_NOT_NULL(std::strstr(invalid.c_str(), "ERROR"));
-    TEST_ASSERT_EQUAL_INT(before, writes);
+    const auto invalid = run_line("wifi_set onlyone\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(invalid.c_str(), "ERROR invalid arguments"));
+    TEST_ASSERT_EQUAL_INT(0, wifi_sets);
+    set_result = ESP_ERR_INVALID_STATE;
+    const auto error = run_line("wifi_set \"test network\" \"secret password\"\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(error.c_str(), "ERROR Wi-Fi settings not saved"));
+    TEST_ASSERT_EQUAL_STRING("test network", saved_ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("secret password", saved_password.c_str());
+    TEST_ASSERT_NULL(std::strstr(error.c_str(), "secret password"));
+    TEST_ASSERT_NULL(std::strstr(logs.c_str(), "secret password"));
+    TEST_ASSERT_EQUAL_INT(1, restarts);
+    set_result = ESP_OK;
+    const auto success = run_line("wifi_set open \"\"\n");
+    TEST_ASSERT_NOT_NULL(std::strstr(success.c_str(), "OK rebooting"));
+    TEST_ASSERT_EQUAL_STRING("", saved_password.c_str());
+    TEST_ASSERT_EQUAL_INT(2, restarts);
 }
 
 static void test_wifi_reset()
@@ -194,7 +209,7 @@ int main()
     UNITY_BEGIN();
     TEST_ASSERT_EQUAL_INT(ESP_OK, local_console::start());
     RUN_TEST(test_commands_and_input_boundaries);
-    RUN_TEST(test_provisioning_command_redaction);
     RUN_TEST(test_wifi_reset);
+    RUN_TEST(test_wifi_set);
     return UNITY_END();
 }

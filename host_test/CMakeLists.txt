@@ -48,6 +48,13 @@ endfunction()
 add_host_test(test_smoke test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE cjson)
 add_host_test(test_wifi_retry test_wifi_retry.cpp)
+add_host_test(test_wifi_credentials test_wifi_credentials.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/wifi_credentials.cpp)
+target_include_directories(test_wifi_credentials PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf)
+add_host_test(test_wifi_lifecycle test_wifi_lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/wifi_lifecycle.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../main/wifi_credentials.cpp)
+target_include_directories(test_wifi_lifecycle PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_wifi_lifecycle
+                           ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf)
+add_test(NAME test_wifi_lifecycle_configured COMMAND test_wifi_lifecycle configured)
 add_host_test(test_provisioning_credentials test_provisioning_credentials.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/provisioning_credentials.cpp)
 target_include_directories(test_provisioning_credentials PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include ${CMAKE_CURRENT_LIST_DIR}/../components/board/include
@@ -59,7 +66,7 @@ target_include_directories(test_mqtt_settings PRIVATE ${CMAKE_CURRENT_LIST_DIR}/
                            ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
 target_link_libraries(test_mqtt_settings PRIVATE cjson)
 add_host_test(test_local_console test_local_console.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/local_console.cpp
-              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/provisioning_credentials.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp
               $ENV{IDF_PATH}/components/console/split_argv.c)
 target_include_directories(test_local_console PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf
                            ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
