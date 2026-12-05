@@ -1,0 +1,1 @@
+{"version":1,"scan_interval_ms":20,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{"D34":{"function":"adc","name":"adc","median_length":5,"average_length":10,"threshold":0,"attenuation":"6db"}}}

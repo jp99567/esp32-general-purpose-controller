@@ -1,0 +1,54 @@
+from controller_config.mqtt_client import ManagementProtocol, make_topics
+
+
+class FakeTransport:
+    def __init__(self):
+        self.published = []
+        self.subscribed = []
+
+    def publish(self, topic, payload, qos, retain):
+        self.published.append((topic, payload, qos, retain))
+
+    def subscribe(self, topic, qos):
+        self.subscribed.append((topic, qos))
+
+
+def test_topics_qos_and_save_reply():
+    topics = make_topics("home", "node")
+    fake = FakeTransport()
+    protocol = ManagementProtocol(topics, fake.publish, fake.subscribe)
+    protocol.begin("save", b'{"version":1}')
+    assert fake.subscribed == [(topics.config_result, 2)]
+    protocol.subscription_granted(topics.config_result, 2)
+    assert fake.published == [(topics.config_set, b'{"version":1}', 2, False)]
+    assert protocol.message(topics.config_result, b'{"success":true,"reboot_required":true}')["success"]
+    assert protocol.outcome == "Stored"
+
+
+def test_read_shared_result_and_delayed_reply_are_safe():
+    topics = make_topics("base", "station")
+    fake = FakeTransport()
+    protocol = ManagementProtocol(topics, fake.publish, fake.subscribe)
+    protocol.begin("read")
+    protocol.subscription_granted(topics.config, 2)
+    protocol.subscription_granted(topics.config_result, 2)
+    assert protocol.message(topics.config_result, b'{"success":false,"error":"no stored configuration"}')["success"] is False
+    protocol.begin("read")
+    protocol.subscription_granted(topics.config, 2)
+    protocol.subscription_granted(topics.config_result, 2)
+    assert protocol.message(topics.config, b'{"version":1,"scan_interval_ms":10,"pins":{}}')["version"] == 1
+    assert protocol.message(topics.config, b'{}') is None
+    protocol.begin("save", b"{}")
+    protocol.timeout_or_disconnect()
+    assert protocol.outcome == "Unknown"
+
+
+def test_reboot_is_explicit_and_retained_reply_ignored():
+    topics = make_topics("base", "station")
+    fake = FakeTransport()
+    protocol = ManagementProtocol(topics, fake.publish, fake.subscribe)
+    protocol.begin("reboot")
+    protocol.subscription_granted(topics.response, 2)
+    assert fake.published[-1] == (topics.request, b"reboot", 2, False)
+    assert protocol.message(topics.response, b"OK", retained=True) is None
+    assert protocol.message(topics.response, b"OK") == "OK"
