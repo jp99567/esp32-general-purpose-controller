@@ -524,7 +524,7 @@ Gate (PLAN §9): three or more configured ADC channels operate independently; di
 
 ## M3 — Commissioning and networking
 
-Gate (PLAN §9): erased device can be commissioned using documented existing client plus console; credentials survive reboot; AP loss/recovery does not stop local I/O; console works offline; no secrets in logs.
+Gate (PLAN §9, commissioning superseded by C-051): an unconfigured device can be commissioned through the serial console; credentials survive reboot; AP loss/recovery does not stop local I/O; console works offline; no secrets in logs.
 
 ### M3.1 Network lifecycle coordinator
 - **Status:** Implemented (2026-12-04; target checks pending)
@@ -610,29 +610,32 @@ Gate (PLAN §9): erased device can be commissioned using documented existing cli
 - **Evidence (2026-12-04):** **Reviewed:** README documents verifier installation, Security 2 commissioning, MQTT setup, reboot, authorized Wi-Fi reset, NVS erase warning and recovery; the M3 sequence distinguishes the optional divider smoke test from M2.9. Production does not expose acquisition snapshots while Wi-Fi runs, so continuous input sampling during AP loss is not yet observable; the M3 gate remains open. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` passed 40/40, including the added divider case. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` and `(cd io_bench && idf.py build)` passed. **Hardware-verified:** none; all commissioning, recovery and smoke-test instructions await separately authorized target execution.
 
 ### M3.7 M3 gate review
-- **Status:** Pending (reviewed 2026-12-04; target evidence pending)
-- **Depends:** M3.1–M3.6
+- **Status:** Pending (partially reviewed 2026-12-05; target evidence pending)
+- **Depends:** M3.1–M3.6, M3.2-F2
+- **Decisions:** C-051, P-038
 - **Acceptance:** all M3 gate items shown with target evidence, including AP-loss test and offline console use.
 - **Verify at:** T
 - **Evidence (2026-12-04):** **Reviewed:** gate items mapped below; this is not a gate pass. No board, provisioning, reset, commissioning log or instrument observation was performed. **Host-tested / target-built:** M3.2 and M3.4 each passed the full 39-entry host suite and production build; M3.6 passed 40/40 and built both production and `io_bench`. **Hardware-verified:** none for this batch.
+- **Target evidence (2026-12-05, `cf1d430`):** The initial serial-port open was followed by a boot; boot reported no stored I/O configuration and an empty active map, so no configured output was available for retention measurement. A Python/pyserial session using `/dev/ttyUSB0` observed `status` with IP acquired, sent `sta` without a line ending, then ran `sudo -n /global_folder/test_wifi/wifi_down.sh` (exit 0). After a station-disconnected log arrived, sending `tus` and a newline produced `Wi-Fi: disconnected`; a separate offline `status` produced the same result. A `finally` block ran `sudo -n /global_folder/test_wifi/wifi_up.sh` (exit 0); the ESP32 logged IP acquired 17.59 s after invocation and `status` again reported IP acquired. `ping -c 2 -W 2 192.168.77.39` succeeded twice, and `ip neigh` matched MAC `ec:94:cb:44:7c:34`; NetworkManager reported the AP connected and `ufw status` remained inactive. The test used the existing serial console via a scripted serial session, not a human-operated terminal. No fixture was flashed, no credentials or application configuration were changed, and no output or input sampling was measured. MQTT outage tests remain pending M4.1.
 
 | M3 gate item | Current evidence | Pending check |
 |---|---|---|
-| Erased device commissioned with existing client and console | R: Security 2 component and client APIs; H: verifier installer/validation with fakes; target build | With separate authorization, commission a known blank device using README; wrong password rejected, valid password and Wi-Fi setup succeed |
-| Credentials survive reboot | H: storage and console fakes; R: SDK-managed Wi-Fi storage and separate namespaces | Provision, set MQTT settings, reboot and demonstrate STA and redacted settings persistence |
-| AP loss/recovery does not stop local I/O | H: acquisition independent of network; R: retry separated from acquisition | Probe configured output and reconnect as documented. Production has no live input snapshot/scan-count access; arrange an approved observation method and demonstrate sampling across loss/recovery before closing gate |
-| Console works offline and during asynchronous logs | H: console command/overflow tests | Real terminal: partial `status` through disconnect/recovery and offline commands; 1,024/1,025-byte lines |
-| No secrets in logs | R: command whitelist, non-echo console, INFO-only build, component log review; H: redaction tests | Capture and inspect authorized commissioning, failed login, reboot and reset logs without retaining secrets |
-| Wi-Fi reset and recovery preserve other settings | R: pinned reset calls Wi-Fi restore; H: console failure/success flow | Authorized `wifi_reset`, reprovision with same verifier, check MQTT and I/O settings survive and reset failure does not reboot |
+| Unconfigured device commissioned by serial console (C-051, M3.2-F2) | H: validation and console fakes; T: reset to unconfigured, serial `wifi_set`, reboot, association and IP | Manual terminal workflow, open network and credential boundaries remain pending; no full erase was performed |
+| Credentials survive reboot | H: storage and console fakes; T: serial Wi-Fi setup followed by another reboot, association and IP | Set and separately verify redacted MQTT settings across reboot with authorization |
+| AP loss/recovery does not stop local I/O | H: acquisition independent of network; T: disconnect, IP reacquisition and ping | Empty I/O map: no output retention or input sampling was observed. Apply the approved observation method in M3.7-F1 and probe a safely configured output with known wiring |
+| Console works offline and during asynchronous logs | H: console command/overflow tests; T: scripted partial `status` across disconnect log, separate offline status and online status after recovery | Human-operated terminal behavior and 1,024/1,025-byte lines remain pending |
+| No secrets in logs | R: command whitelist, non-echo console, INFO-only build; H: redaction tests; T: Wi-Fi password absent from captured serial setup/reboot output | Complete authorized commissioning, reset/recovery and MQTT-settings log audit without retaining secrets |
+| Wi-Fi reset and recovery preserve other settings | R: `esp_wifi_restore()` restores SDK Wi-Fi settings; H: console failure/success flow; T: reset and serial `wifi_set` restored connectivity | Check preservation of existing MQTT and I/O settings, plus reset failure without reboot |
 | M2 gate | R/H/build only, see M2.9 | Complete separate GPIO/PWM/D4/ADC/flush/timing/heap/stack/startup checks; optional divider smoke is not a substitute |
 
-The pinned client's Python environment lacks `protobuf` and `bleak` (2026-12-04); no software was installed. Obtain separate approval before installing dependencies. Production image `0xf3cd0` bytes fits its `0x200000` factory partition (52% free); no target stack/heap measurements were made.
+The current serial commissioning path does not use the former SoftAP client or verifier installer. The M3.2-F2 production build was `0xd2b80` bytes; target resource and M2 gate measurements remain separately pending.
 
 ### M3.7-F1 Observe acquisition during Wi-Fi loss
 - **Status:** Pending (proposed 2026-12-04)
 - **Depends:** M2.5, M3.1
 - **Acceptance:** Provide or identify an approved, bounded target observation method for completed input samples across AP loss and recovery, without adding routine acquisition-path logging or changing production I/O behavior; record the target result under M3.7.
 - **Evidence:** Existing `io_bench` metrics run without networking; production does not expose snapshots. Output voltage alone cannot demonstrate continued sampling.
+- **Proposed observation (2026-12-05; not implemented or authorized):** Build a separate, opt-in diagnostic image based on the current production networking path, reusing the existing `CONFIG_M2_BENCH_DIAGNOSTICS` ADC successful-sample and completed-filter-result counters. Expose bounded snapshots only on explicit serial request, outside the acquisition loop, with no routine sample logging or network/flash operations in the loop. Use an approved, safely wired ADC1 input with `median_length=1` and `average_length=1`; take snapshots before loss, at least twice while offline, and after recovery, checking that successful samples and completed results increase and tracking read errors. With the current empty I/O map, an approved temporary RAM-only diagnostic configuration would be needed; it must not overwrite stored configuration or drive an unknown output. Diagnostic firmware flash and any wiring or configuration changes require user approval. Count increases demonstrate progress over the measured intervals, not a hard real-time guarantee. Production firmware remains unchanged by default.
 
 ---
 
