@@ -8,3 +8,4 @@ CONFIG_FREERTOS_HZ=100
 # Provisioning and protocomm contain debug logs of sensitive data.
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 CONFIG_LOG_MAXIMUM_EQUALS_DEFAULT=y
+CONFIG_LOG_DYNAMIC_LEVEL_CONTROL=y

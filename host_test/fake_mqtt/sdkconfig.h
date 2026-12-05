@@ -1,0 +1,2 @@
+#pragma once
+#define CONFIG_LOG_DYNAMIC_LEVEL_CONTROL 1

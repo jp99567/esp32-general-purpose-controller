@@ -1,6 +1,7 @@
 #include "unity.h"
 #include "../main/local_console.hpp"
 #include "../main/mqtt_settings.hpp"
+#include "../main/mqtt_transport.hpp"
 #include "nvs_storage.hpp"
 #include "esp_console.h"
 #include "driver/uart.h"
@@ -45,6 +46,7 @@ void fake_log(const char *, const char *format, ...)
     logs += '\n';
 }
 const char *wifi_status() { return "test"; }
+void mqtt_transport::shutdown() {}
 namespace wifi_lifecycle {
 const char *status() { return wifi_status(); }
 esp_err_t reset_credentials() { ++resets; return reset_result; }

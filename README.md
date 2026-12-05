@@ -2,7 +2,7 @@
 
 Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin development board): digital inputs, digital outputs, PWM outputs and filtered ADC inputs, with MQTT as the remote interface and a minimal local console for commissioning. Local I/O keeps running independently of network connectivity.
 
-Status: **early bring-up.** Local I/O startup, Wi-Fi lifecycle and serial Wi-Fi commissioning are implemented; their remaining hardware checks and MQTT transport are pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
+Status: **early bring-up.** Local I/O startup, Wi-Fi lifecycle, serial Wi-Fi commissioning and MQTT I/O are implemented; hardware and broker checks remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
 ## Development environment
 
@@ -24,7 +24,7 @@ Do not install or switch to a different ESP-IDF version without explicit approva
 
 ### Dependencies outside the SDK
 
-ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review). The configuration parser uses cJSON; MQTT transport is pending.
+ESP-IDF v6 no longer ships these; they come from the IDF Component Manager (`DECISIONS.md` D-002). Resolved and built for esp32 against ESP-IDF v6.1.1 in a scratch project (task M0.3, **verified**, 2026-11-28; exact versions below). They are declared in `main/idf_component.yml` and pinned by `dependencies.lock` (`DECISIONS.md` C-034); the first CMake configure (`idf.py set-target esp32` or `idf.py reconfigure`) downloads them into the git-ignored `managed_components/` (observed from a clean clone in the M0.9 review).
 
 | Component | Purpose | Resolved version |
 |---|---|---|
@@ -82,9 +82,9 @@ mqtt_get
 reboot
 ```
 
-Optional `--username USER` and `--password PASSWORD` are set together with the other settings, not logged or echoed. `mqtt_get` redacts the URI as well as credentials; it shows the stored base path and station. URI schemes and field limits are in `DECISIONS.md` P-020. Settings are stored separately as `mqtt_cfg/settings` in NVS and loaded at startup; replacements require `reboot`. MQTT transport is not yet implemented and must consume that startup snapshot in M4. NVS encryption is not enabled by these commands; protect the board and use encrypted NVS where appropriate. `mqtt_set` changes NVS, so do not run it during a preservation-only check without explicit authorization.
+Optional `--username USER` and `--password PASSWORD` are set together with the other settings, not logged or echoed. `mqtt_get` redacts the URI as well as credentials; it shows the stored base path and station. URI schemes and field limits are in `DECISIONS.md` P-020. Settings are stored separately as `mqtt_cfg/settings` in NVS and loaded at startup; replacements require `reboot`. NVS encryption is not enabled by these commands; protect the board and use encrypted NVS where appropriate. `mqtt_set` changes NVS, so do not run it during a preservation-only check without explicit authorization.
 
-Pending target check: in an activated shell run `idf.py -p <PORT> monitor` after separately authorized flashing. Set MQTT settings only with permission to modify NVS, run `mqtt_get`, `reboot`, and `mqtt_get` again; confirm the name/path persist and URI/credentials remain redacted. In a separate shell generate lines for terminal paste with `python3 -c "print('help' + ' '*1020)"` (1,024 bytes) and `python3 -c "print('help' + ' '*1021)"` (1,025 bytes), paste each into the monitor and press Enter. The first must return help and `OK`; the second must return `ERROR invalid or overlength line` without running help. Avoid local echo and log capture when entering credentials.
+Target evidence: on 2026-12-05 an authorized scripted serial session saved unauthenticated MQTT settings, then `mqtt_get`, `reboot` and `mqtt_get` confirmed the name/path persisted and URI/credentials remained redacted (TASKS.md M3.3). The URI itself cannot be read back through the console. Manual terminal and credential-bearing settings checks remain pending. In a separate shell generate lines for terminal paste with `python3 -c "print('help' + ' '*1020)"` (1,024 bytes) and `python3 -c "print('help' + ' '*1021)"` (1,025 bytes), paste each into the monitor and press Enter. The first must return help and `OK`; the second must return `ERROR invalid or overlength line` without running help. Avoid local echo and log capture when entering credentials.
 
 Pending M3.1/M3.5 terminal check: with separately authorized flashing and provisioned Wi-Fi credentials, open `idf.py -p <PORT> monitor`, leave a nonsecret `status` command partly typed, interrupt and restore the AP, and finish the command while Wi-Fi/IP logs appear. Confirm the command is processed intact, the console remains usable offline, and configured outputs remain unchanged. Record disconnect reason, IP loss/reacquisition and retry observations. Review a full commissioning log using test credentials for passwords, tokens, credential-bearing URIs and provisioning secrets; do not record actual secrets in the evidence.
 
@@ -105,7 +105,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite includes acquisition, startup, output, driver and fixture tests against fake SDK boundaries; fixture configurations use the real parser. They do not demonstrate hardware behavior. The full suite passed 33 CTest entries (2026-12-04).
+The suite includes acquisition, startup, output, MQTT transport, driver and fixture tests against fake SDK boundaries; fixture configurations use the real parser. They do not demonstrate hardware behavior. The full suite passed 45 CTest entries (2026-12-05).
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -282,7 +282,18 @@ Optional **divider smoke test**, separate from M2.9 evidence: power off, connect
 
 ## Configuration, protocol and commissioning
 
-MQTT transport and topic implementation remain pending. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
+MQTT I/O uses prefix `<base-path>/iodev/<station>/`: inputs are retained decimal strings at QoS 1; `availability` is retained `1` when online and `0` for the last will or best-effort graceful shutdown. Output topics accept decimal integer commands at QoS 1, including retained commands: a retained command can override the configured initial output immediately after subscription. No output state or acknowledgement is published. Remote configuration and management topics remain pending M5. Old retained input topics are not removed.
+
+The worker coalesces latest completed input snapshots; intermediate changes faster than its polling or acknowledgment rate may not be individually published. On reconnect the old client outbox is cleared before a fresh input flush; broker/outage behavior and memory limits remain pending M4.5/M4.6 hardware checks. MQTT settings apply after reboot; connection starts only after IP acquisition. For `mqtts://` and `wss://`, the ESP-IDF certificate bundle is used for server verification. Plain `mqtt://` sends credentials and traffic unencrypted: use only on a trusted network; use broker authentication and topic ACLs. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
+
+### Broker smoke test — pending hardware
+
+This procedure changes outputs and may need a stored I/O configuration and MQTT settings; obtain separate authorization for flash, settings and wiring first. The current board was last observed with an empty I/O map. For this example use base path `home`, station `node`, a safely wired digital input named `in` and a safely probed digital output named `out`. Do not connect a driven source to an output. Run these commands on a host with broker access to `192.168.77.1:1883`; use broker credentials as required without putting secrets in shell history.
+
+1. Subscribe before starting the separately authorized firmware: `mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -v -t 'home/iodev/node/#'`. Expect `availability 1` and an initial retained input value after the output subscription is established.
+2. Apply known safe 0 and 1 input levels; expect `home/iodev/node/in` to show the debounced decimal values. A new subscription to that exact input topic should receive its latest retained value.
+3. Run `mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t 'home/iodev/node/out' -m 1`, then repeat with `-m 0`; observe the output with a suitable instrument. There is no output state/ack publication. Do not retain these commands unless explicitly intended.
+4. With separate authorization for the outage, disconnect the broker or AP, observe retained availability `0` where broker access is available, change the input safely while offline, then restore service. Expect availability `1` and a fresh input publication matching the latest level, without a later stale value overwriting it. Record actual broker messages and observations; QoS/retain verification requires a subscriber that displays those flags.
 
 ## Hardware notes
 

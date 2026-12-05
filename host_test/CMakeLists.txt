@@ -48,6 +48,18 @@ endfunction()
 add_host_test(test_smoke test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE cjson)
 add_host_test(test_wifi_retry test_wifi_retry.cpp)
+add_host_test(test_mqtt_logic test_mqtt_logic.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_logic.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/publication.cpp)
+target_include_directories(test_mqtt_logic PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include)
+add_host_test(test_mqtt_transport test_mqtt_transport.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_transport.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_logic.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/publication.cpp)
+target_include_directories(test_mqtt_transport PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_mqtt ${CMAKE_CURRENT_LIST_DIR}/fake_wifi_lifecycle
+                           ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/acquisition/include ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include
+                           ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
 add_host_test(test_wifi_credentials test_wifi_credentials.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/wifi_credentials.cpp)
 target_include_directories(test_wifi_credentials PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf)
 add_host_test(test_wifi_lifecycle test_wifi_lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/wifi_lifecycle.cpp

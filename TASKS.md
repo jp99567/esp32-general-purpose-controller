@@ -581,6 +581,7 @@ Gate (PLAN §9, commissioning superseded by C-051): an unconfigured device can b
 - **Verify at:** T
 - **Evidence (2026-12-04):** **Reviewed:** UART input is not echoed or saved in history; overlength/error input is discarded through a line boundary. MQTT settings use `mqtt_cfg/settings`, separate from `app_cfg/config` and SDK Wi-Fi data; the displayed URI and credentials are redacted. **Host-tested:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh`, 37/37 CTest entries passed. The console test uses the SDK argument splitter with fake UART/NVS/console boundaries and checks 1,024 versus 1,025 bytes, overflow, redaction, and failed settings; settings tests cover validation and write/commit failures. **Target-built:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` passed, binary `0xd1280` bytes. **Hardware-verified:** not run; real UART boundary, set/reboot/readback and command usability remain pending. M4 must consume the startup-loaded settings; no MQTT transport exists yet.
 - **Follow-up evidence (2026-12-04):** URI authority/port validation was tightened after the initial build. Re-ran `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` (37/37 passed) and `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build` (passed; binary `0xd1590` bytes). Hardware checks remain pending.
+- **Target follow-up (2026-12-05):** With user authorization, a scripted non-echo serial session on `/dev/ttyUSB0` ran `mqtt_set --uri mqtt://192.168.77.1:1883 --base-path home --station node` and received `OK reboot required`. `mqtt_get` before and after the authorized `reboot` reported redacted URI/credentials and `base-path=home station=node`; `status` after reboot reported IP acquired and MQTT settings loaded at startup. The redacted URI cannot be independently read back through the console. The running image still reports `transport pending`; no firmware was flashed or broker connection by the device demonstrated. Manual terminal, 1,024/1,025-byte and credential-bearing settings checks remain pending.
 
 ### M3.4 Wi-Fi reset and reprovisioning
 - **Status:** Implemented (2026-12-04; target checks pending)
@@ -644,7 +645,7 @@ The current serial commissioning path does not use the former SoftAP client or v
 Gate (PLAN §9): broker confirms QoS/retain; no output state topics; duplicate output updates harmless; reconnect flush sends latest inputs only; no stale retained cleanup; network outage preserves outputs and sampling; queue memory remains bounded.
 
 ### M4.1 MQTT transport: connection, availability, LWT
-- **Status:** Pending
+- **Status:** Implemented (2026-12-05; hardware verification pending)
 - **Depends:** M3.1, M3.3, M0.3
 - **Decisions:** C-013, P-015, P-018
 - **Acceptance:**
@@ -653,20 +654,21 @@ Gate (PLAN §9): broker confirms QoS/retain; no output state topics; duplicate o
   - Callbacks copy/dispatch bounded data and never block on flash or acquisition.
   - With an actual broker (available tooling to be identified, not assumed): availability and LWT observed (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05):** **R:** pinned ESP-MQTT 1.1.0 header, documentation and source reviewed; SDK outbox behavior and provisional limits recorded in P-039/V-035. Worker waits for IP, establishes subscriptions before online, and attempts offline on graceful reboot. **H:** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && idf.py build && host_test/run.sh` passed; image `0x104990`, 49% of the 2 MiB app partition free; host suite 45/45 CTest entries. Initial host run failed to compile a fake `IoManager::flush` redefinition; fixed by faking `Acquisition::snapshot`. A later parallel activation returned 1 before running host tests; standalone rerun passed. **T:** not run; availability, LWT, graceful shutdown, broker connectivity and resource use remain pending. No flashing or credential/network changes.
+- **Broker prerequisite (2026-12-05):** `timeout 4s mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -t 'home/iodev/node/availability' -d` received anonymous CONNACK 0 and QoS 1 SUBACK; it exited 124 at the observation timeout without receiving a value. This is a host-to-broker check, not device MQTT evidence. The board remains on the earlier firmware; MQTT settings were saved separately as recorded in M3.3.
 
 ### M4.2 Input publication
-- **Status:** Pending
+- **Status:** Implemented (2026-12-05; hardware verification pending)
 - **Depends:** M4.1, M2.5, M1.3
 - **Acceptance:**
   - ADC and digital inputs published as plain decimal strings on `<P><name>`, QoS 1, retained, on completed result passing strict threshold / debounced change.
   - Baseline advanced only on accepted publication; no enqueue of ordinary input history while disconnected; latest state kept in RAM; bookkeeping serialized and aware of connection generation.
   - Broker observation confirms topics, payload format, QoS and retain flag (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05):** **R:** worker polls bounded latest completed snapshots, keeping MQTT outside acquisition; one unacknowledged message per input and accepted-enqueue baseline tracking. Intermediate changes can be coalesced. **H:** same build and 45/45 host suite as M4.1; publication logic tests cover strict threshold, enqueue failure, in-flight ordering and reconnect; transport fake covers input flush and change while in flight. **T:** no broker observation or acquisition outage evidence; retained QoS and actual timing remain pending.
 
 ### M4.3 Output subscriptions and dispatch
-- **Status:** Pending
+- **Status:** Implemented (2026-12-05; hardware verification pending)
 - **Depends:** M4.1, M2.6
 - **Decisions:** P-005, OQ-014
 - **Acceptance:**
@@ -674,17 +676,17 @@ Gate (PLAN §9): broker confirms QoS/retain; no output state topics; duplicate o
   - Retained commands accepted on subscription; behavior (may override initial value) documented in `README.md`.
   - Duplicate updates harmless; outputs preserved across disconnection (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05):** **R:** configured outputs subscribed individually at QoS 1; bounded fragmented payload copied to worker, decimal validated and existing output path enforces range. Retained commands may override startup values; no state/ack publication. **H:** same build and 45/45 host suite as M4.1; parser and fake transport test valid fragmented input and invalid range. **T:** output actuation, retained commands and outage retention not tested.
 
 ### M4.4 Automatic flush after (re)connection
-- **Status:** Pending
+- **Status:** Implemented (2026-12-05; hardware verification pending)
 - **Depends:** M4.2
 - **Acceptance:**
   - After connection/reconnection the internal flush publishes the latest ADC and debounced digital values (not outputs), bypassing thresholds and updating the baseline for accepted publications, without losing concurrent updates.
   - Online (`availability = 1`) is published after subscriptions are established.
   - Reconnect flush sends latest values only; no stale replay observed (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05):** **R:** worker stops disconnected clients to clear old outbox before restarting; snapshots bypass thresholds on reconnect, with post-ack reconciliation for changes during flush even below threshold. **H:** same build and 45/45 host suite as M4.1; fake session exercises reconnect and fresh value, and logic tests cover a below-threshold concurrent change. **T:** no broker outage, retransmission, stale replay or fresh flush observed; M4.5 and M4.6 remain pending.
 
 ### M4.5 Experimental verification of ESP-MQTT outbox and reconnect behavior
 - **Status:** Pending

@@ -131,6 +131,14 @@ const char *status()
     return "not connected";
 }
 
+bool has_ip()
+{
+    portENTER_CRITICAL(&lock);
+    const bool result = state == State::HasIp;
+    portEXIT_CRITICAL(&lock);
+    return result;
+}
+
 esp_err_t reset_credentials()
 {
     portENTER_CRITICAL(&lock);

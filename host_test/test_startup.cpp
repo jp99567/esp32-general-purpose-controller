@@ -5,6 +5,7 @@
 #include "esp_console.h"
 #include "../main/wifi_lifecycle.hpp"
 #include "../main/local_console.hpp"
+#include "../main/mqtt_transport.hpp"
 
 #include <cstring>
 #include <string>
@@ -21,6 +22,8 @@ void fake_log(const char *, const char *, ...) {}
 const char *esp_get_idf_version() { return "test"; }
 const char *esp_err_to_name(esp_err_t) { return "error"; }
 esp_err_t local_console::start() { call("console"); return ESP_OK; }
+const mqtt_settings::Settings *local_console::mqtt_settings_at_startup() { return nullptr; }
+esp_err_t mqtt_transport::start(const app_config::Configuration &, acquisition::IoManager &, const mqtt_settings::Settings &) { call("mqtt"); return ESP_OK; }
 void vTaskDelay(TickType_t) { throw End{}; }
 unsigned uxTaskGetStackHighWaterMark(TaskHandle_t) { return 1000; }
 std::size_t heap_caps_get_free_size(uint32_t) { return 1000; }

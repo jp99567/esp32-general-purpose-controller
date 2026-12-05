@@ -2,6 +2,7 @@
 
 #include "console_line.hpp"
 #include "mqtt_settings.hpp"
+#include "mqtt_transport.hpp"
 #include "log_rate_limit.hpp"
 #include "nvs_storage.hpp"
 #include "wifi_lifecycle.hpp"
@@ -60,7 +61,7 @@ int help(int argc, char **)
 int status(int argc, char **)
 {
     if (argc != 1) return failure("invalid arguments");
-    std::printf("Wi-Fi: %s; MQTT settings: %s (transport pending)\nOK\n", wifi_lifecycle::status(),
+    std::printf("Wi-Fi: %s; MQTT settings: %s\nOK\n", wifi_lifecycle::status(),
                 active_settings_available ? "loaded at startup" : "unavailable at startup");
     return 0;
 }
@@ -69,6 +70,7 @@ int reboot(int argc, char **)
 {
     if (argc != 1) return failure("invalid arguments");
     log_result("reboot", true);
+    mqtt_transport::shutdown();
     std::printf("OK\n");
     std::fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -95,6 +97,7 @@ int wifi_reset(int argc, char **)
         return 1;
     }
     log_result("wifi_reset", true);
+    mqtt_transport::shutdown();
     std::printf("OK rebooting\n");
     std::fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));
@@ -233,6 +236,7 @@ void run(void *)
             else process_line(line);
             line.clear();
             if (restart_requested) {
+                mqtt_transport::shutdown();
                 std::fflush(stdout);
                 vTaskDelay(pdMS_TO_TICKS(100));
                 esp_restart();
@@ -242,6 +246,11 @@ void run(void *)
         }
     }
 }
+}
+
+const mqtt_settings::Settings *mqtt_settings_at_startup()
+{
+    return active_settings_available ? &active_settings : nullptr;
 }
 
 esp_err_t start()

@@ -14,6 +14,7 @@
 #include "pwm.hpp"
 #include "wifi_lifecycle.hpp"
 #include "local_console.hpp"
+#include "mqtt_transport.hpp"
 
 static const char *TAG = "APP";
 static_assert(CONFIG_ESP_MAIN_TASK_STACK_SIZE >= 16384, "Configuration loading requires at least a 16 KiB main task stack");
@@ -65,6 +66,8 @@ extern "C" void app_main(void)
              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
 
     check("Wi-Fi initialization", wifi_lifecycle::start());
+    if (const auto *settings = local_console::mqtt_settings_at_startup())
+        check("MQTT initialization", mqtt_transport::start(config, io, *settings));
 
     uint64_t reported = 0;
     for (;;) {
