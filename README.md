@@ -310,6 +310,86 @@ On 2026-12-05 this empty-map smoke test was run on the target: set/get and inval
 3. Send `mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t 'home/iodev/node/config/get' -n`; expect normalized JSON on `config` with scan interval 20. Send an invalid set, then get again and confirm the stored JSON is unchanged.
 4. Send `mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t 'home/iodev/node/request' -m reboot`; expect `response OK`, offline availability when possible, then online availability after restart. Confirm activation through an appropriate separately authorized hardware check. QoS and retain flags require a client that displays them.
 
+### M6.1 main-workflow fixture — procedure; real-I/O run pending
+
+This single fixture covers a representative M4/M5 integration pass and one AP outage; it does not replace the remaining M4.5/M4.6 or M5.7 gates, boundary matrices, interrupted writes or endurance tests. Record the date, firmware commit and image identity, exact wiring, instrument readings, topic trace, script results and pass/fail for each step under the corresponding tasks in `TASKS.md`. Do not include credentials. Existing empty-map evidence is recorded under M5.3–M5.5.
+
+**Safety and prerequisites:** The operator must explicitly confirm the physical wiring and authorize the configuration replacement, reboot and output drive before any pin map or output command is sent. Confirm the currently active map is empty and the existing serial Wi-Fi and MQTT settings connect to the anonymous broker at `192.168.77.1:1883`, prefix `home/iodev/node/`. Save any configuration needed later; `config/set` replaces it. Use dedicated topic names below and ensure no other publisher controls them. Check for retained values on `m61_in` and especially `m61_out` with a fresh QoS 1 subscription; if either exists, stop and arrange owner-approved cleanup. A retained output command can override startup. Do not clear any broker topic as part of this procedure.
+
+With power **off**, connect D18 to GND through 10 kΩ, and to 3V3 through a normally open switch in series with 1 kΩ: open is 0, closed is 1. Connect D19 to 3V3 through 10 kΩ and a high-impedance voltmeter or oscilloscope from D19 to GND. No external driven source or load may be connected to D19. Verify pin labels, resistor values, common ground and no shorts; use only 3.3 V. This pull-up makes an undriven D19 high without forcing the pin against its output. Record confirmation before powering up. A meter only establishes levels at observation times; use a continuous scope trace to claim uninterrupted retention.
+
+Use the running production firmware if its image is known to match the tested build. If identity is uncertain, after the above wiring/drive authorization, compare the app partition without erasing it; this command resets the board, so ensure the current configuration and wiring are safe first:
+
+```sh
+. "$HOME/.espressif/tools/activate_idf_v6.1.1.sh"
+esptool --chip esp32 -p /dev/ttyUSB0 verify-flash 0x20000 build/wroom_io_controller.bin
+```
+
+If it differs, do not claim a match; flash only with authorization using `idf.py -p /dev/ttyUSB0 flash` (never `erase-flash`). The board may drive previously configured pins during reset. Do not change Wi-Fi or MQTT credentials.
+
+1. Start a continuous observer in a separate terminal, kept running through the outage:
+
+   ```sh
+   mosquitto_sub -h 127.0.0.1 -p 1883 -q 2 -F '%I %t qos=%q retain=%r payload=%p' -t 'home/iodev/node/#'
+   ```
+
+   First verify that loopback reaches the same broker as `192.168.77.1` and remains available during AP shutdown. Observe online availability `1`. In another terminal, run the preflight below: expect SUBACK followed by a timeout and **no** fixture message. A message means the topics are not clean; stop. Record the initial D19 voltage with the switch open. With the known empty active map, the external pull-up should hold D19 high.
+
+   ```sh
+   mosquitto_sub -h 127.0.0.1 -p 1883 -q 1 -d -t home/iodev/node/m61_in -t home/iodev/node/m61_out -C 1 -W 3
+   ```
+2. Send the map below, wait for the successful `config/result`, then request `config/get` and compare normalized JSON, including both pins and the 20 ms scan. Before reboot, operate the D18 switch between open and closed: no `m61_in` publications should appear, and D19 should remain high rather than take configured initial level 0. Return the switch to open. If the observations disagree, stop; no activation is established.
+
+   ```sh
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/set -m '{"version":1,"scan_interval_ms":20,"pins":{"D18":{"function":"digital_input","name":"m61_in","debounce_scans":2,"pull":"none"},"D19":{"function":"digital_output","name":"m61_out","initial_value":0}}}'
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/get -n
+   ```
+
+3. Issue the explicit MQTT reboot below. Expect QoS 2 `response OK`, then availability `0` and `1`; D19 should become low after startup and `m61_in` should publish `0`. Close the switch and expect `m61_in` to publish `1`; a fresh QoS 1 subscription to that exact topic must receive retained `1`. Publish the non-retained output command `1` and measure D19 high, then `0` and measure it low; send `1` again and leave it high for the outage. These physical transitions demonstrate the map took effect; the stored JSON alone does not.
+
+   ```sh
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/request -m reboot
+   mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/m61_in -F 'qos=%q retain=%r payload=%p' -C 1 -W 5
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/m61_out -m 1
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/m61_out -m 0
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/m61_out -m 1
+   ```
+
+   Wait for and record each observed response or measurement before issuing the next command. Live MQTT 3.1.1 delivery may show retain=0 even for a retained publication; use the fresh subscription to establish retention.
+4. With the switch closed (`m61_in=1`) and D19 measured high, run the following in a terminal on the AP host. The EXIT trap attempts restoration even if shutdown or a check fails; on termination or a failed restore, immediately retry `sudo -n /global_folder/test_wifi/wifi_up.sh` and report failure. Never use other network-control commands for this outage.
+
+   ```sh
+   (
+     restore() {
+       rc=$?
+       trap - EXIT
+       if ! sudo -n /global_folder/test_wifi/wifi_up.sh; then
+         echo 'AP restore failed: retry wifi_up.sh immediately' >&2
+         exit 1
+       fi
+       exit "$rc"
+     }
+     trap restore EXIT
+     trap 'exit 130' INT
+     trap 'exit 143' TERM
+     sudo -n /global_folder/test_wifi/wifi_down.sh || exit 1
+     echo 'Wait up to 90 s for availability 0 on the loopback observer; measure D19. Type ready only if offline was observed:'
+     read -r answer || exit 1
+     [ "$answer" = ready ] || exit 1
+     echo 'Open the D18 switch; keep D19 high and type ready to restore the AP:'
+     read -r answer || exit 1
+     [ "$answer" = ready ] || exit 1
+   )
+   ```
+
+   Expect D19 high at the recorded offline and post-recovery observations. After restoration, expect availability `1`, then the **first** `m61_in` publication `0`; leave the switch open and watch the same uninterrupted observer for at least 20 seconds for any stale `1` overwrite. A fresh subscription must receive retained `0`. Record the trace and observation window. If the broker observer cannot remain connected, availability `0` is not seen, or either script fails, report the corresponding check inconclusive; do not infer continuous acquisition from a post-reconnect value. Broker-only traffic-denial experiments remain separate and pending; if a denial script is ineffective, report its failure rather than treating it as an outage.
+5. Cleanup: after authorization, send the prior safe empty map below, wait for successful result, request `reboot`, and verify `response OK` and online availability. D19 is then undriven and its external pull-up can leave it high; do not interpret high as an active output. Power off before removing the fixture. Stop the observer with Ctrl-C. The retained `m61_in` remains at the broker for its owner to manage; the device never clears retained topics. Preserve Wi-Fi and MQTT settings.
+
+   ```sh
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/set -m '{"version":1,"scan_interval_ms":20,"pins":{}}'
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/request -m reboot
+   ```
+
 ## Hardware notes
 
 - 3.3 V logic only; do not assume the ADC measures the full 3.3 V range.

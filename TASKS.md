@@ -794,11 +794,12 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 Gate (PLAN §9): all previous gates pass on real target; measured scan timing, heap/stack usage, firmware size, known limitations and reproducible test steps recorded. Host tests alone are not hardware validation.
 
 ### M6.1 Integration test plan and reproducible procedures
-- **Status:** Pending
+- **Status:** In progress
 - **Depends:** M5.7
 - **Acceptance:** a written test plan (in-repo) listing each test, setup, steps, pass/fail criteria and where results are recorded; steps are executable by a person with the board and a broker.
 - **Verify at:** R
-- **Evidence:** —
+- **Evidence (2026-12-05, reviewed, partial):** The user authorized preparing the main-workflow procedure before M5.7 (D-005). The real-I/O fixture procedure in README covers setup, checks, AP restoration and cleanup. The remaining M6.1 plan coverage and the real-I/O pass are pending; the latter is blocked until the proposed physical wiring is confirmed before a pin map or output command is applied.
+- **Evidence (2026-12-05, host-tested / hardware-observed, partial):** A one-off host harness using `app_config::parse` accepted and normalized the documented D18/D19 JSON; README shell blocks passed `bash -n`. A read-only QoS 2 `config/get` at `192.168.77.1:1883` returned the previously recorded empty pin map with 20 ms scan, and a fresh QoS 1 availability subscription returned retained `1`. The broker listener also accepted a loopback availability subscription. No pin map, output command, outage, flash, or traffic-denial test was performed in this run. The running image's exact hash and the physical wiring remain unconfirmed; the stored map alone does not establish the active map.
 
 ### M6.2 Power-cycle and interrupted-write tests
 - **Status:** Pending
