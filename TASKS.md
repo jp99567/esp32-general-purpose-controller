@@ -713,7 +713,7 @@ Gate (PLAN §9): broker confirms QoS/retain; no output state topics; duplicate o
 Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected without overwrite; valid JSON persists but does not activate before reboot; get returns stored config; reboot activates; fragmented/oversize payloads handled; no dedicated flush_all topic; command responses use correct transport; no retained management messages.
 
 ### M5.1 Bounded message reassembly
-- **Status:** Pending
+- **Status:** Implemented
 - **Depends:** M4.1
 - **Decisions:** C-041
 - **Acceptance:**
@@ -721,19 +721,19 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
   - The caps are 8,192 bytes for JSON and 1,024 bytes for command text (C-041): a message whose `total_data_len` exceeds the cap is rejected before any buffer is allocated, and the buffer never grows beyond the cap.
   - Host tests for the reassembly logic; target test with a payload larger than one MQTT event chunk (T).
 - **Verify at:** H + T
-- **Evidence:** —
+- **Evidence (2026-12-05, host-tested / target-built):** `. ~/.espressif/tools/activate_idf_v6.1.1.sh && host_test/run.sh` passed 47/47 CTest entries, including bounded fragment tests; `idf.py build` passed using the same activated SDK. Fragmented delivery on target remains pending.
 
 ### M5.2 Management worker and serialization
-- **Status:** Pending
+- **Status:** Implemented
 - **Depends:** M5.1
 - **Decisions:** P-016
 - **Acceptance:**
   - A management worker task processes one operation at a time; a second request while busy gets a defined busy response; no blocking of the MQTT callback; no flash writes under I/O locks.
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05, host-tested / target-built):** `host_test/run.sh` passed 47/47 entries and `idf.py build` passed after activating ESP-IDF v6.1.1; the transport fake exercises busy routing. Actual concurrency, saturation, heap and stack behavior remain pending on target.
 
 ### M5.3 Shared command processor
-- **Status:** Pending
+- **Status:** Implemented
 - **Depends:** M3.3, M5.2
 - **Decisions:** P-020, C-041
 - **Acceptance:**
@@ -743,10 +743,11 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
   - MQTT `request` text is limited to 1,024 bytes excluding the terminator (C-041); longer requests are rejected before any reassembly allocation. ESP-MQTT's default buffer is 1,024 bytes (V-013), so requests near the limit can arrive fragmented (M5.1).
   - **QoS 2 for textual commands (C-014):** the device subscribes to `<P>request` at QoS 2 and publishes every response on `<P>response` at QoS 2, non-retained. Verified against a real broker by observation (subscription QoS granted, published QoS and retain flag of the response); the ESP-MQTT subscribe/publish API and event fields used are verified from the fetched headers first. If the broker downgrades QoS, that is reported rather than hidden.
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05, host-tested / target-built):** `host_test/run.sh` passed 47/47 entries and `idf.py build` passed after activating ESP-IDF v6.1.1; shared commands, local-only rejection and flush tracking exercised on host.
+- **Evidence (2026-12-05, hardware-verified, partial):** after authorized `idf.py -p /dev/ttyUSB0 flash`, a QoS 2 `mosquitto_pub` request containing `reboot` produced QoS 2 `response` payload `OK`. A new subscription to `response`, `config`, and `config/result` received no retained message within 3 s. The device's own subscription grants, other commands, and deliberate retained-request rejection remain pending.
 
 ### M5.4 `config/get` and `config/set`
-- **Status:** Pending
+- **Status:** Implemented
 - **Depends:** M5.2, M1.6
 - **Decisions:** C-025, C-027, C-040, C-041, C-043, C-046, P-015
 - **Acceptance:**
@@ -755,27 +756,29 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
   - A `config/set` payload larger than 8,192 bytes is rejected with an error on `config/result` before parsing or allocating a buffer; `config/get` returns the stored normalized JSON (at most 8,192 bytes) including the effective `scan_interval_ms`.
   - Empty device can be configured remotely; invalid JSON leaves the prior stored config intact (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05, host-tested / target-built):** `host_test/run.sh` passed 47/47 entries and `idf.py build` passed after activating ESP-IDF v6.1.1; fake transport/storage exercises fragmented valid set, invalid-set preservation, get and next-boot load. The 16 KiB outbox bound was checked against the pinned enqueue/outbox source and maximum normal packet sizes; actual full-size delivery and NVS replacement remain pending on target.
+- **Evidence (2026-12-05, hardware-verified, partial):** with anonymous broker `192.168.77.1:1883` and prefix `home/iodev/node/`, `mosquitto_pub -q 2` sent empty `config/get` and received `{"success":false,"error":"no stored configuration"}` on `config/result`. A set of `{"version":1,"scan_interval_ms":20,"pins":{}}` returned `{"success":true,"reboot_required":true}`; get returned `{"version":1,"scan_interval_ms":20,"pwm":{"frequency_hz":1000,"resolution_bits":10},"pins":{}}`. Sending `not json` returned a syntax error, and get returned the identical JSON both before and after the MQTT reboot. Replies were observed at QoS 2. Activation of the 20 ms setting and full-size/fragmented payloads remain unverified on target.
 
 ### M5.5 Reboot lifecycle
-- **Status:** Pending
+- **Status:** Implemented
 - **Depends:** M5.3
 - **Decisions:** C-010
 - **Acceptance:**
   - `reboot` over MQTT sends its response and allows a bounded (documented) time for the QoS 2 exchange before restart; no indefinite wait; availability `0` published on graceful shutdown when possible.
   - After reboot the stored configuration is active (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05, host-tested / target-built):** `host_test/run.sh` passed 47/47 entries and `idf.py build` passed after activating ESP-IDF v6.1.1; fake transport exercises matching QoS 2 acknowledgement and 5 s timeout before reboot.
+- **Evidence (2026-12-05, hardware-verified, partial):** `mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/request -m reboot` produced `response OK`, followed by availability `0` and `1`; a subsequent get returned the same stored JSON. A new QoS 1 subscription to `availability` received retained `1`. The empty-pin test did not observe the active scan interval; post-reboot activation and timeout path remain pending on target.
 
 ### M5.6 Retained management request rejection
-- **Status:** Pending
+- **Status:** Implemented
 - **Depends:** M5.3, M5.4
 - **Decisions:** OQ-014
 - **Acceptance:**
   - Retained requests delivered on subscription are detected (flag verified in the fetched ESP-MQTT event structure) and rejected without execution; device never publishes retained management messages.
   - Demonstrated against a broker with a deliberately retained request (T).
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05, host-tested / target-built):** `host_test/run.sh` passed 47/47 entries and `idf.py build` passed after activating ESP-IDF v6.1.1; fake retained request is rejected without changing storage. Actual broker retained delivery and QoS/retain flags remain pending; MQTT 3.1.1 live-forwarded retained requests may have the retain flag cleared.
 
 ### M5.7 M5 gate review
 - **Status:** Pending

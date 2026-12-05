@@ -67,7 +67,7 @@ extern "C" void app_main(void)
 
     check("Wi-Fi initialization", wifi_lifecycle::start());
     if (const auto *settings = local_console::mqtt_settings_at_startup())
-        check("MQTT initialization", mqtt_transport::start(config, io, *settings));
+        check("MQTT initialization", mqtt_transport::start(config, io, *settings, nvs_error == ESP_OK ? &store : nullptr));
 
     uint64_t reported = 0;
     for (;;) {

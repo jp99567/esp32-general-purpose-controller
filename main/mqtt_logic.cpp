@@ -35,6 +35,11 @@ void Publications::reconnect()
     verify_flush_ = 0;
 }
 
+void Publications::flush_all()
+{
+    pending_flush_ |= input_mask_;
+}
+
 void Publications::reconcile(std::size_t pin, uint16_t value)
 {
     if (pin >= trackers_.size() || !trackers_[pin] || inflight_[pin] != -1) return;

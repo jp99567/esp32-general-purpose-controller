@@ -2,7 +2,7 @@
 
 Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin development board): digital inputs, digital outputs, PWM outputs and filtered ADC inputs, with MQTT as the remote interface and a minimal local console for commissioning. Local I/O keeps running independently of network connectivity.
 
-Status: **early bring-up.** Local I/O startup, Wi-Fi lifecycle, serial Wi-Fi commissioning and MQTT I/O are implemented; hardware and broker checks remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
+Status: **early bring-up.** Local I/O startup, Wi-Fi lifecycle, serial Wi-Fi commissioning, MQTT I/O and remote management are implemented; hardware and broker checks remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
 ## Development environment
 
@@ -72,7 +72,7 @@ idf.py -p /dev/ttyUSB0 monitor    # exit with Ctrl+]
 
 Observed (user manual check, M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. Line editing and command history work. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
 
-Console (M3.3/M3.4): UART0 at 115200 baud; `help`, `status`, `reboot`, `wifi_reset`, `wifi_set`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
+Console (M3.3/M3.4): UART0 at 115200 baud; `help`, `status`, `reboot`, `flush_all`, `wifi_reset`, `wifi_set`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
 
 ```
 help
@@ -105,7 +105,7 @@ host_test/run.sh                          # configure, build, run all host tests
 host_test/run.sh -DHOST_TEST_DEMO_FAIL=ON # also builds a deliberately failing test (demonstrates the failing exit code)
 ```
 
-The suite includes acquisition, startup, output, MQTT transport, driver and fixture tests against fake SDK boundaries; fixture configurations use the real parser. They do not demonstrate hardware behavior. The full suite passed 45 CTest entries (2026-12-05).
+The suite includes acquisition, startup, output, MQTT transport, driver and fixture tests against fake SDK boundaries; fixture configurations use the real parser. They do not demonstrate hardware behavior. The full suite passed 47 CTest entries (2026-12-05).
 
 Prerequisite: `managed_components/` must exist (created by any `idf.py build`/`reconfigure`). Build output goes to `host_test/build/` (git-ignored). New test files are added with `add_host_test(...)` in `host_test/CMakeLists.txt`.
 
@@ -282,7 +282,11 @@ Optional **divider smoke test**, separate from M2.9 evidence: power off, connect
 
 ## Configuration, protocol and commissioning
 
-MQTT I/O uses prefix `<base-path>/iodev/<station>/`: inputs are retained decimal strings at QoS 1; `availability` is retained `1` when online and `0` for the last will or best-effort graceful shutdown. Digital input startup state is valid immediately; an ADC is published only after its first completed filter result, even if the first value is zero. Until then an older retained broker value may remain visible; the device does not clear it. After a successful result, read failures and outages leave the last completed value available for reconnect flush. Output topics accept decimal integer commands at QoS 1, including retained commands: a retained command can override the configured initial output immediately after subscription. No output state or acknowledgement is published. Remote configuration and management topics remain pending M5. Old retained input topics are not removed.
+MQTT I/O uses prefix `<base-path>/iodev/<station>/`: inputs are retained decimal strings at QoS 1; `availability` is retained `1` when online and `0` for the last will or best-effort graceful shutdown. Digital input startup state is valid immediately; an ADC is published only after its first completed filter result, even if the first value is zero. Until then an older retained broker value may remain visible; the device does not clear it. After a successful result, read failures and outages leave the last completed value available for reconnect flush. Output topics accept decimal integer commands at QoS 1, including retained commands: a retained command can override the configured initial output immediately after subscription. No output state or acknowledgement is published. Old retained input topics are not removed.
+
+Management subscriptions `request`, `config/get`, and `config/set` use QoS 2. Replies `response`, `config`, and `config/result` use QoS 2 without retain. Send `help`, `status`, `reboot`, or `flush_all` to `request`; credential commands remain local-only. `config/get` requires an empty payload and returns the stored normalized JSON on `config`, or an error on `config/result`. `config/set` replaces the complete configuration and returns a result; it activates only on reboot. JSON is limited to 8,192 bytes and command text to 1,024 bytes, excluding terminators. Only one management operation is accepted at a time; another gets `ERROR busy` or a JSON busy error. A full event queue or outbox may prevent a response. Reboot waits up to 5 seconds for QoS 2 completion and then attempts best-effort offline availability for up to 1 second.
+
+Never retain management requests. The device rejects requests whose received retain flag is set, but MQTT 3.1.1 brokers can clear that flag for a live delivery even when the publisher retained the message; such a request cannot be identified as retained at the receiver. A downgraded subscription grant is logged. The 16,384-byte outbox limit accommodates an 8,192-byte config response alongside bounded normal input traffic; outstanding management replies can still fill it. The SDK admission check counts the new payload but not its packet header, and concurrent enqueues can briefly exceed the configured limit.
 
 The worker coalesces latest completed input snapshots; intermediate changes faster than its polling or acknowledgment rate may not be individually published. On reconnect the old client outbox is cleared before a fresh input flush; broker/outage behavior and memory limits remain pending M4.5/M4.6 hardware checks. MQTT settings apply after reboot; connection starts only after IP acquisition. For `mqtts://` and `wss://`, the ESP-IDF certificate bundle is used for server verification. Plain `mqtt://` sends credentials and traffic unencrypted: use only on a trusted network; use broker authentication and topic ACLs. The per-pin PWM example in `PLAN.md` §5 is superseded by `DECISIONS.md` C-049.
 
@@ -294,6 +298,17 @@ This procedure changes outputs and may need a stored I/O configuration and MQTT 
 2. Apply known safe 0 and 1 input levels; expect `home/iodev/node/in` to show the debounced decimal values. A new subscription to that exact input topic should receive its latest retained value.
 3. Run `mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t 'home/iodev/node/out' -m 1`, then repeat with `-m 0`; observe the output with a suitable instrument. There is no output state/ack publication. Do not retain these commands unless explicitly intended.
 4. With separate authorization for the outage, disconnect the broker or AP, observe retained availability `0` where broker access is available, change the input safely while offline, then restore service. Expect availability `1` and a fresh input publication matching the latest level, without a later stale value overwriting it. Record actual broker messages and observations; QoS/retain verification requires a subscriber that displays those flags.
+
+### Remote management smoke test
+
+Obtain separate authorization to flash and change the stored configuration. Use the existing serial Wi-Fi and MQTT settings for an anonymous broker at `192.168.77.1:1883`, base path `home`, station `node`. This example uses an empty pin map and drives no pins. Do not retain requests.
+
+On 2026-12-05 this empty-map smoke test was run on the target: set/get and invalid-set preservation passed, the reboot response preceded availability `0` then `1`, and get after reboot returned the stored JSON. Replies were observed at QoS 2; no retained management replies were received by a new subscription within 3 seconds. Actual scan-interval activation and the remaining M5 target checks are still pending; see `TASKS.md`.
+
+1. Subscribe before sending requests: `mosquitto_sub -h 192.168.77.1 -p 1883 -q 2 -v -t 'home/iodev/node/#'`.
+2. Send `mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t 'home/iodev/node/config/set' -m '{"version":1,"scan_interval_ms":20,"pins":{}}'`; expect a successful `config/result` with `reboot_required:true`.
+3. Send `mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t 'home/iodev/node/config/get' -n`; expect normalized JSON on `config` with scan interval 20. Send an invalid set, then get again and confirm the stored JSON is unchanged.
+4. Send `mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t 'home/iodev/node/request' -m reboot`; expect `response OK`, offline availability when possible, then online availability after restart. Confirm activation through an appropriate separately authorized hardware check. QoS and retain flags require a client that displays them.
 
 ## Hardware notes
 

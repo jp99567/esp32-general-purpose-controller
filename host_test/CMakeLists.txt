@@ -47,13 +47,18 @@ endfunction()
 
 add_host_test(test_smoke test_smoke.cpp)
 target_link_libraries(test_smoke PRIVATE cjson)
+add_host_test(test_mqtt_fragment test_mqtt_fragment.cpp)
 add_host_test(test_wifi_retry test_wifi_retry.cpp)
 add_host_test(test_mqtt_logic test_mqtt_logic.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_logic.cpp
               ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/publication.cpp)
 target_include_directories(test_mqtt_logic PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include)
 add_host_test(test_mqtt_transport test_mqtt_transport.cpp ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_transport.cpp
-              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_logic.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/publication.cpp)
+              ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_logic.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/publication.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/config_store.cpp
+              ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp)
+target_link_libraries(test_mqtt_transport PRIVATE cjson)
+add_test(NAME test_mqtt_transport_reboot_timeout COMMAND test_mqtt_transport timeout)
 target_include_directories(test_mqtt_transport PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_mqtt ${CMAKE_CURRENT_LIST_DIR}/fake_wifi_lifecycle
                            ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf
                            ${CMAKE_CURRENT_LIST_DIR}/../components/acquisition/include ${CMAKE_CURRENT_LIST_DIR}/../components/io_driver/include

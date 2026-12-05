@@ -15,6 +15,7 @@ class Publications {
 public:
     explicit Publications(const app_config::Configuration &config);
     void reconnect();
+    void flush_all();
     void reconcile(std::size_t pin, uint16_t value);
     bool should_send(std::size_t pin, uint16_t value) const;
     void accepted(std::size_t pin, uint16_t value, int message_id);

@@ -4,3 +4,4 @@ using TaskFunction_t = void (*)(void *);
 int xTaskCreate(TaskFunction_t, const char *, uint32_t, void *, unsigned, TaskHandle_t *);
 TickType_t xTaskGetTickCount();
 void vTaskDelay(TickType_t);
+void vTaskDelete(TaskHandle_t);

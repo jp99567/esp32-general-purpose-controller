@@ -33,7 +33,7 @@ bool restart_requested = false;
 
 const char *known_command(const char *text)
 {
-    for (const char *name : {"help", "status", "reboot", "wifi_reset", "wifi_set", "mqtt_get", "mqtt_set"})
+    for (const char *name : {"help", "status", "reboot", "flush_all", "wifi_reset", "wifi_set", "mqtt_get", "mqtt_set"})
         if (std::strcmp(text, name) == 0) return name;
     return "unknown";
 }
@@ -54,27 +54,37 @@ int failure(const char *reason)
 int help(int argc, char **)
 {
     if (argc != 1) return failure("invalid arguments");
-    std::printf("help | status | reboot | wifi_reset | wifi_set SSID PASSWORD | mqtt_get | mqtt_set --uri URI --base-path PATH --station NAME [--username USER] [--password PASSWORD]\nOK\n");
+    const auto result = shared_command("help");
+    std::printf("%s\n", result.response.c_str());
     return 0;
 }
 
 int status(int argc, char **)
 {
     if (argc != 1) return failure("invalid arguments");
-    std::printf("Wi-Fi: %s; MQTT settings: %s\nOK\n", wifi_lifecycle::status(),
-                active_settings_available ? "loaded at startup" : "unavailable at startup");
+    const auto result = shared_command("status");
+    std::printf("%s\n", result.response.c_str());
     return 0;
 }
 
 int reboot(int argc, char **)
 {
     if (argc != 1) return failure("invalid arguments");
+    const auto result = shared_command("reboot");
     log_result("reboot", true);
     mqtt_transport::shutdown();
-    std::printf("OK\n");
+    std::printf("%s\n", result.response.c_str());
     std::fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
+}
+
+int flush_all(int argc, char **)
+{
+    if (argc != 1) return failure("invalid arguments");
+    const auto result = shared_command("flush_all");
+    std::printf("%s\n", result.response.c_str());
+    return result.response.compare(0, 2, "OK") == 0 ? 0 : 1;
 }
 
 int get(int argc, char **)
@@ -248,6 +258,31 @@ void run(void *)
 }
 }
 
+CommandResult shared_command(std::string_view text)
+{
+    if (text.empty() || text.size() > Line::limit || text.find('\0') != std::string_view::npos)
+        return {"ERROR invalid command", false};
+    char copy[Line::limit + 1];
+    std::memcpy(copy, text.data(), text.size());
+    copy[text.size()] = '\0';
+    for (char c : text)
+        if (c < 0x20 || c > 0x7e) return {"ERROR invalid syntax", false};
+    if (!valid_syntax(copy)) return {"ERROR invalid syntax", false};
+    char *argv[32];
+    const size_t argc = esp_console_split_argv(copy, argv, 32);
+    if (argc == 0 || argc >= 31) return {"ERROR invalid command", false};
+    if (argc != 1) return {"ERROR invalid arguments", false};
+    if (std::strcmp(argv[0], "help") == 0)
+        return {"help | status | reboot | flush_all | wifi_reset | wifi_set SSID PASSWORD | mqtt_get | mqtt_set --uri URI --base-path PATH --station NAME [--username USER] [--password PASSWORD]\nOK", false, "help"};
+    if (std::strcmp(argv[0], "status") == 0)
+        return {std::string("Wi-Fi: ") + wifi_lifecycle::status() + "; MQTT settings: " +
+                (active_settings_available ? "loaded at startup" : "unavailable at startup") + "\nOK", false, "status"};
+    if (std::strcmp(argv[0], "reboot") == 0) return {"OK", true, "reboot"};
+    if (std::strcmp(argv[0], "flush_all") == 0)
+        return {mqtt_transport::flush_all() ? "OK" : "ERROR MQTT unavailable", false, "flush_all"};
+    return {"ERROR unknown or local-only command", false};
+}
+
 const mqtt_settings::Settings *mqtt_settings_at_startup()
 {
     return active_settings_available ? &active_settings : nullptr;
@@ -265,6 +300,7 @@ esp_err_t start()
     if ((err = add("help", "List commands", help)) != ESP_OK ||
         (err = add("status", "Show status", status)) != ESP_OK ||
         (err = add("reboot", "Restart device", reboot)) != ESP_OK ||
+        (err = add("flush_all", "Publish input snapshots", flush_all)) != ESP_OK ||
         (err = add("wifi_reset", "Reset Wi-Fi credentials and reboot", wifi_reset)) != ESP_OK ||
         (err = add("wifi_set", "Store Wi-Fi credentials and reboot", wifi_set)) != ESP_OK ||
         (err = add("mqtt_get", "Show redacted MQTT settings", get)) != ESP_OK ||

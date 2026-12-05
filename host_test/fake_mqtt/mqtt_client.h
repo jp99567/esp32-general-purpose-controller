@@ -15,6 +15,7 @@ struct esp_mqtt_event_t {
     char *topic;
     int topic_len;
     int msg_id;
+    bool retain;
     esp_mqtt_error_codes_t *error_handle;
 };
 using esp_mqtt_event_handle_t = esp_mqtt_event_t *;

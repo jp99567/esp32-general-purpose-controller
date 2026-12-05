@@ -59,6 +59,11 @@ static void test_flush_threshold_and_inflight()
     state.reconnect();
     TEST_ASSERT_TRUE(state.should_send(0, 11));
     TEST_ASSERT_TRUE(state.should_send(1, 0));
+    state.accepted(0, 11, 20);
+    state.flush_all();
+    TEST_ASSERT_FALSE(state.should_send(0, 11));
+    state.acknowledged(20);
+    TEST_ASSERT_TRUE(state.should_send(0, 11));
 }
 
 int main()

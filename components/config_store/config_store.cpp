@@ -2,6 +2,25 @@
 
 namespace config_store {
 
+StoredResult ConfigStore::read_stored()
+{
+    StoredResult result;
+    std::string blob;
+    const Storage::ReadResult read = storage_.read(blob, app_config::kMaxJsonBytes);
+    if (read.status == Storage::ReadStatus::NotFound) result.reason = "no stored configuration";
+    else if (read.status == Storage::ReadStatus::TooLarge) result.reason = "stored configuration is larger than 8192 bytes";
+    else if (read.status == Storage::ReadStatus::Error)
+        result.reason = "stored configuration could not be read (error " + std::to_string(read.code) + ")";
+    else {
+        const auto parsed = app_config::parse(blob);
+        if (parsed.ok) {
+            result.ok = true;
+            result.json = parsed.normalized;
+        } else result.reason = "stored configuration is invalid: " + parsed.error;
+    }
+    return result;
+}
+
 LoadResult ConfigStore::load()
 {
     LoadResult result;

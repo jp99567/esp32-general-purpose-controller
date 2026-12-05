@@ -1,6 +1,7 @@
 #include "unity.h"
 #include "../main/mqtt_transport.hpp"
 #include "../main/mqtt_settings.hpp"
+#include "../main/local_console.hpp"
 #include "../main/wifi_lifecycle.hpp"
 #include "io_manager.hpp"
 #include "mqtt_client.h"
@@ -15,9 +16,12 @@ namespace {
 struct End {};
 struct Publish { std::string topic, value; int qos, retain; };
 std::vector<Publish> published;
-std::deque<std::vector<unsigned char>> queue;
-std::size_t queue_item_size;
-TaskFunction_t worker;
+struct Queue {
+    std::size_t item_size;
+    std::deque<std::vector<unsigned char>> items;
+};
+TaskFunction_t worker, management_worker;
+QueueHandle_t management_queue;
 esp_event_handler_t handler;
 void *handler_arg;
 TickType_t ticks;
@@ -26,7 +30,20 @@ int starts, stops, subscribed, received_outputs, loops;
 uint16_t adc_value = 0;
 int snapshots;
 bool changed, disconnected, early_adc;
+bool restarted;
+bool suppress_reboot_ack;
+bool inject_rejections;
 esp_mqtt_client_config_t client_config{};
+class FakeStorage : public config_store::Storage {
+public:
+    std::string stored, pending;
+    ReadResult read(std::string &out, std::size_t) override {
+        if (stored.empty()) return {ReadStatus::NotFound, 0};
+        out = stored; return {ReadStatus::Ok, 0};
+    }
+    int write(std::string_view value) override { pending.assign(value); return 0; }
+    int commit() override { stored = pending; return 0; }
+};
 void event(int id, esp_mqtt_event_t &e) { handler(handler_arg, nullptr, id, &e); }
 void command(const char *payload)
 {
@@ -41,10 +58,36 @@ void command(const char *payload)
         event(MQTT_EVENT_DATA, e);
     }
 }
+void management(const char *suffix, const std::string &payload, bool retained = false, std::size_t split = 0)
+{
+    std::string topic = std::string("home/iodev/node/") + suffix;
+    esp_mqtt_event_t e{};
+    e.topic = topic.data(); e.topic_len = static_cast<int>(topic.size());
+    e.total_data_len = static_cast<int>(payload.size());
+    e.data = const_cast<char *>(payload.data());
+    e.data_len = static_cast<int>(split ? split : payload.size());
+    e.retain = retained;
+    event(MQTT_EVENT_DATA, e);
+    if (split) {
+        e.topic = nullptr; e.topic_len = 0;
+        e.current_data_offset = static_cast<int>(split);
+        e.data = const_cast<char *>(payload.data() + split);
+        e.data_len = static_cast<int>(payload.size() - split);
+        event(MQTT_EVENT_DATA, e);
+    }
+}
+void run_management()
+{
+    loops = 0;
+    try { management_worker(nullptr); } catch (const End &) {}
+}
 }
 
 void fake_log(const char *, const char *, ...) {}
 void esp_log_level_set(const char *, int) {}
+[[noreturn]] void esp_restart() { restarted = true; throw End{}; }
+void vTaskDelete(TaskHandle_t) {}
+local_console::CommandResult local_console::shared_command(std::string_view input) { return {"OK", input == "reboot"}; }
 esp_err_t esp_crt_bundle_attach(void *) { return ESP_OK; }
 bool wifi_lifecycle::has_ip() { return true; }
 bool mqtt_settings::valid(const Settings &) { return true; }
@@ -60,14 +103,26 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t) { return ESP_OK; }
 esp_err_t esp_mqtt_client_disconnect(esp_mqtt_client_handle_t) { return ESP_OK; }
 int esp_mqtt_client_subscribe_single(esp_mqtt_client_handle_t, const char *topic, int qos)
 {
-    TEST_ASSERT_EQUAL_STRING("home/iodev/node/out", topic);
-    TEST_ASSERT_EQUAL_INT(1, qos);
+    if (qos == 1) TEST_ASSERT_EQUAL_STRING("home/iodev/node/out", topic);
+    else {
+        TEST_ASSERT_EQUAL_INT(2, qos);
+        TEST_ASSERT_TRUE(std::string(topic) == "home/iodev/node/request" ||
+                         std::string(topic) == "home/iodev/node/config/get" ||
+                         std::string(topic) == "home/iodev/node/config/set");
+    }
     ++subscribed;
     const int id = ++next_id;
-    char result = 1;
+    char result = static_cast<char>(qos);
     esp_mqtt_event_t e{}; e.msg_id = id; e.data = &result; e.data_len = 1;
     event(MQTT_EVENT_SUBSCRIBED, e);
     if (subscribed == 1) { command("01"); command("2"); }
+    if (qos == 2 && inject_rejections) {
+        inject_rejections = false;
+        management("config/set", "invalid", true);
+        management("config/set", std::string(8193, 'x'));
+        management("config/get", "");
+        management("request", "reboot");
+    }
     return id;
 }
 int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t, const char *topic, const char *data, int len, int qos, int retain, bool)
@@ -82,33 +137,45 @@ int esp_mqtt_client_enqueue(esp_mqtt_client_handle_t, const char *topic, const c
     if (published.back().topic == "home/iodev/node/adc" && published.back().value == "9" && !disconnected) {
         disconnected = true; adc_value = 25;
         esp_mqtt_event_t e{}; event(MQTT_EVENT_DISCONNECTED, e);
-    } else {
+    } else if (!(suppress_reboot_ack && published.back().topic == "home/iodev/node/response" &&
+                 published.back().value == "OK")) {
         esp_mqtt_event_t e{}; e.msg_id = id; event(MQTT_EVENT_PUBLISHED, e);
     }
     return id;
 }
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *, const char *, int, int, int) { return ++next_id; }
 int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t) { return 0; }
-int xTaskCreate(TaskFunction_t fn, const char *, uint32_t, void *, unsigned, TaskHandle_t *out) { worker = fn; *out = &ticks; return pdPASS; }
+int xTaskCreate(TaskFunction_t fn, const char *name, uint32_t, void *, unsigned, TaskHandle_t *out) {
+    if (std::strcmp(name, "mqtt_management") == 0) management_worker = fn;
+    else worker = fn;
+    *out = &ticks; return pdPASS;
+}
 TickType_t xTaskGetTickCount() { return ticks; }
 void vTaskDelay(TickType_t delay) { ticks += delay; }
-QueueHandle_t xQueueCreate(unsigned, std::size_t size) { queue_item_size = size; return &queue; }
-int xQueueSend(QueueHandle_t, const void *item, TickType_t)
+QueueHandle_t xQueueCreate(unsigned capacity, std::size_t size) {
+    auto *queue = new Queue{size, {}};
+    if (capacity == 1) management_queue = queue;
+    return queue;
+}
+int xQueueSend(QueueHandle_t handle, const void *item, TickType_t)
 {
+    auto &queue = *static_cast<Queue *>(handle);
     const auto *p = static_cast<const unsigned char *>(item);
-    queue.emplace_back(p, p + queue_item_size);
+    queue.items.emplace_back(p, p + queue.item_size);
     return pdTRUE;
 }
-int xQueueReceive(QueueHandle_t, void *item, TickType_t delay)
+int xQueueReceive(QueueHandle_t handle, void *item, TickType_t delay)
 {
+    auto &queue = *static_cast<Queue *>(handle);
+    if (handle == management_queue && queue.items.empty()) throw End{};
     if (++loops > 150) throw End{};
-    if (queue.empty()) { ticks += delay; return 0; }
-    std::memcpy(item, queue.front().data(), queue_item_size);
-    queue.pop_front();
+    if (queue.items.empty()) { ticks += delay; return 0; }
+    std::memcpy(item, queue.items.front().data(), queue.item_size);
+    queue.items.pop_front();
     return pdTRUE;
 }
-int xQueueReset(QueueHandle_t) { queue.clear(); return pdPASS; }
-void vQueueDelete(QueueHandle_t) {}
+int xQueueReset(QueueHandle_t handle) { static_cast<Queue *>(handle)->items.clear(); return pdPASS; }
+void vQueueDelete(QueueHandle_t handle) { delete static_cast<Queue *>(handle); }
 acquisition::Snapshot acquisition::Acquisition::snapshot()
 {
     acquisition::Snapshot s{};
@@ -150,7 +217,9 @@ static void test_integrated_session()
     acquisition::IoManager io(digital, pwm, inputs);
     mqtt_settings::Settings settings;
     settings.uri = "mqtt://broker"; settings.base_path = "home"; settings.station = "node";
-    TEST_ASSERT_EQUAL_INT(ESP_OK, mqtt_transport::start(config, io, settings));
+    FakeStorage storage;
+    config_store::ConfigStore store(storage);
+    TEST_ASSERT_EQUAL_INT(ESP_OK, mqtt_transport::start(config, io, settings, &store));
     TEST_ASSERT_EQUAL_INT(30, client_config.session.keepalive);
     TEST_ASSERT_EQUAL_INT(1, client_config.session.last_will.qos);
     TEST_ASSERT_EQUAL_INT(1, client_config.session.last_will.retain);
@@ -185,10 +254,64 @@ static void test_integrated_session()
     TEST_ASSERT_TRUE(digital_before_adc);
     TEST_ASSERT_FALSE(early_adc);
     TEST_ASSERT_TRUE(fresh);
+
+    const std::string valid = R"({"version":1,"scan_interval_ms":10,"pins":{"D18":{"function":"digital_input","name":"sensor","debounce_scans":1}}})";
+    management("config/set", valid, false, 10);
+    run_management();
+    TEST_ASSERT_EQUAL_STRING("home/iodev/node/config/result", published.back().topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("{\"success\":true,\"reboot_required\":true}", published.back().value.c_str());
+    TEST_ASSERT_EQUAL_INT(2, published.back().qos);
+    TEST_ASSERT_EQUAL_INT(0, published.back().retain);
+    const auto saved = storage.stored;
+    TEST_ASSERT_FALSE(saved.empty());
+    const auto pin = board::lookup("D18").pin - board::kPins;
+    TEST_ASSERT_FALSE(store.active().pins[pin].used);
+
+    management("config/set", "invalid");
+    run_management();
+    TEST_ASSERT_EQUAL_STRING(saved.c_str(), storage.stored.c_str());
+    TEST_ASSERT_NOT_NULL(std::strstr(published.back().value.c_str(), "\"success\":false"));
+    management("config/get", "");
+    run_management();
+    TEST_ASSERT_EQUAL_STRING("home/iodev/node/config", published.back().topic.c_str());
+    TEST_ASSERT_EQUAL_STRING(saved.c_str(), published.back().value.c_str());
+
+    inject_rejections = true;
+    loops = 0;
+    try { worker(nullptr); } catch (const End &) {}
+    bool retained_rejected = false, oversized_rejected = false, busy_rejected = false;
+    for (const auto &p : published) {
+        if (p.topic == "home/iodev/node/config/result" && p.value.find("retained request rejected") != std::string::npos) retained_rejected = true;
+        if (p.topic == "home/iodev/node/config/result" && p.value.find("invalid message") != std::string::npos) oversized_rejected = true;
+        if (p.topic == "home/iodev/node/response" && p.value == "ERROR busy") busy_rejected = true;
+    }
+    TEST_ASSERT_TRUE(retained_rejected);
+    TEST_ASSERT_TRUE(oversized_rejected);
+    TEST_ASSERT_TRUE(busy_rejected);
+    TEST_ASSERT_FALSE(restarted);
+    TEST_ASSERT_EQUAL_STRING(saved.c_str(), storage.stored.c_str());
+    run_management();
+    TEST_ASSERT_EQUAL_STRING(saved.c_str(), published.back().value.c_str());
+
+    const TickType_t before_reboot = ticks;
+    management("request", "reboot");
+    run_management();
+    TEST_ASSERT_TRUE(restarted);
+    TEST_ASSERT_EQUAL_STRING("home/iodev/node/response", published.back().topic.c_str());
+    TEST_ASSERT_EQUAL_STRING("OK", published.back().value.c_str());
+    TEST_ASSERT_EQUAL_INT(2, published.back().qos);
+    TEST_ASSERT_EQUAL_INT(0, published.back().retain);
+    if (suppress_reboot_ack) TEST_ASSERT_TRUE(ticks - before_reboot >= 5000);
+    else TEST_ASSERT_TRUE(ticks - before_reboot < 5000);
+    config_store::ConfigStore next_boot(storage);
+    const auto loaded = next_boot.load();
+    TEST_ASSERT_TRUE(loaded.from_store);
+    TEST_ASSERT_TRUE(loaded.config.pins[pin].used);
 }
 
-int main()
+int main(int argc, char **argv)
 {
+    suppress_reboot_ack = argc > 1 && std::strcmp(argv[1], "timeout") == 0;
     UNITY_BEGIN();
     RUN_TEST(test_integrated_session);
     return UNITY_END();

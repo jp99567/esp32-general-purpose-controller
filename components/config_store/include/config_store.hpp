@@ -51,6 +51,12 @@ struct LoadResult {
     std::string reason;  // why the safe empty configuration is used; empty when from_store
 };
 
+struct StoredResult {
+    bool ok = false;
+    std::string json;
+    std::string reason;
+};
+
 class ConfigStore {
 public:
     explicit ConfigStore(Storage &storage) : storage_(storage), active_(app_config::empty_configuration()) {}
@@ -58,6 +64,9 @@ public:
     // Startup: re-validates the stored blob with app_config::parse(). Missing, unreadable, oversized or invalid data gives the
     // safe empty configuration and a reason for the caller to log; stored data is never modified or erased. Sets active().
     LoadResult load();
+
+    // Read and validate stored configuration without changing active().
+    StoredResult read_stored();
 
     // Validates `json` first, then writes the normalized text unless it equals the stored bytes. Success only after
     // write() and commit() both succeeded. Never changes active(): a new configuration takes effect after a reboot.

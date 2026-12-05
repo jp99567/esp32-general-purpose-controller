@@ -47,6 +47,7 @@ void fake_log(const char *, const char *format, ...)
 }
 const char *wifi_status() { return "test"; }
 void mqtt_transport::shutdown() {}
+bool mqtt_transport::flush_all() { return false; }
 namespace wifi_lifecycle {
 const char *status() { return wifi_status(); }
 esp_err_t reset_credentials() { ++resets; return reset_result; }
@@ -169,6 +170,18 @@ static void test_commands_and_input_boundaries()
     TEST_ASSERT_EQUAL_INT(1, writes);
 }
 
+static void test_shared_commands()
+{
+    TEST_ASSERT_NOT_NULL(std::strstr(local_console::shared_command("help").response.c_str(), "flush_all"));
+    TEST_ASSERT_NOT_NULL(std::strstr(local_console::shared_command("status").response.c_str(), "Wi-Fi:"));
+    TEST_ASSERT_TRUE(local_console::shared_command("reboot").reboot);
+    TEST_ASSERT_EQUAL_STRING("ERROR MQTT unavailable", local_console::shared_command("flush_all").response.c_str());
+    TEST_ASSERT_FALSE(local_console::shared_command("reboot now").reboot);
+    TEST_ASSERT_FALSE(local_console::shared_command("wifi_reset").reboot);
+    TEST_ASSERT_EQUAL_STRING("ERROR unknown or local-only command", local_console::shared_command("mqtt_get").response.c_str());
+    TEST_ASSERT_EQUAL_STRING("ERROR invalid syntax", local_console::shared_command("\"reboot").response.c_str());
+}
+
 static void test_wifi_set()
 {
     const auto invalid = run_line("wifi_set onlyone\n");
@@ -211,6 +224,7 @@ int main()
     UNITY_BEGIN();
     TEST_ASSERT_EQUAL_INT(ESP_OK, local_console::start());
     RUN_TEST(test_commands_and_input_boundaries);
+    RUN_TEST(test_shared_commands);
     RUN_TEST(test_wifi_reset);
     RUN_TEST(test_wifi_set);
     return UNITY_END();
