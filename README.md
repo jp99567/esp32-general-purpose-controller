@@ -4,6 +4,8 @@ Remotely configurable I/O station for the classic ESP32-WROOM-32 (30-pin develop
 
 Status: **early bring-up.** Local I/O startup, Wi-Fi lifecycle, serial Wi-Fi commissioning, MQTT I/O and remote management are implemented; hardware and broker checks remain pending. See `PLAN.md` (authoritative specification), `TASKS.md` (backlog and status), `DECISIONS.md` (decisions, provisional defaults, open questions) and `AGENTS.md` (rules for coding agents).
 
+**Operators and integrators:** see the [operator guide](docs/operator-guide.md) for commissioning, configuration, MQTT control and recovery.
+
 ## Development environment
 
 | Item | Value |
@@ -292,12 +294,70 @@ The worker coalesces latest completed input snapshots; intermediate changes fast
 
 ### Broker smoke test — pending hardware
 
-This procedure changes outputs and may need a stored I/O configuration and MQTT settings; obtain separate authorization for flash, settings and wiring first. The current board was last observed with an empty I/O map. For this example use base path `home`, station `node`, a safely wired digital input named `in` and a safely probed digital output named `out`. Do not connect a driven source to an output. Run these commands on a host with broker access to `192.168.77.1:1883`; use broker credentials as required without putting secrets in shell history.
+This generic `in`/`out` procedure remains pending; the [confirmed divider and digital loopback](#confirmed-divider-fixture--adc-and-digital-loopback) have partial hardware evidence. This procedure changes outputs and may need a stored I/O configuration and MQTT settings; obtain separate authorization for flash, settings and wiring first. The current board was last observed with an empty I/O map. For this example use base path `home`, station `node`, a safely wired digital input named `in` and a safely probed digital output named `out`. Do not connect a driven source to an output. Run these commands on a host with broker access to `192.168.77.1:1883`; use broker credentials as required without putting secrets in shell history.
 
 1. Subscribe before starting the separately authorized firmware: `mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -v -t 'home/iodev/node/#'`. Expect `availability 1` and an initial retained input value after the output subscription is established.
 2. Apply known safe 0 and 1 input levels; expect `home/iodev/node/in` to show the debounced decimal values. A new subscription to that exact input topic should receive its latest retained value.
 3. Run `mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t 'home/iodev/node/out' -m 1`, then repeat with `-m 0`; observe the output with a suitable instrument. There is no output state/ack publication. Do not retain these commands unless explicitly intended.
 4. With separate authorization for the outage, disconnect the broker or AP, observe retained availability `0` where broker access is available, change the input safely while offline, then restore service. Expect availability `1` and a fresh input publication matching the latest level, without a later stale value overwriting it. Record actual broker messages and observations; QoS/retain verification requires a subscriber that displays those flags.
+
+### Confirmed divider fixture — ADC and digital loopback
+
+The user confirmed **D19 → 470 Ω → D34 → 100 Ω → D23**, with D34 at the junction. The 2026-12-05 ADC test initially read zero throughout, then a repeat showed a low/high/low pattern; digital loopback passed in both directions. Details and limitations are in [M6.1 evidence](TASKS.md#m61-integration-test-plan-and-reproducible-procedures). The cause of the initial ADC failure is unknown. The following timestamped ADC follow-up is **not yet run**; obtain fresh authorization to replace the map, reboot and drive outputs. No flash is implied. Power off before rewiring, inspect the resistor chain and avoid other loads or external driven sources.
+
+1. Use the existing serial Wi-Fi and MQTT setup and broker `192.168.77.1:1883`, prefix `home/iodev/node/`. Check the active wiring and safe output states. Before changing anything, subscribe to `config`, `config/result`, `response`, and `availability`, send the empty `config/get` below, and save the complete returned JSON to a protected `original.json`. If there is no stored map or its restoration cannot be guaranteed, stop. Check that the test output topics have no retained commands; a retained command can override startup. Do not clear broker topics without owner approval.
+
+   ```sh
+   mosquitto_sub -h 192.168.77.1 -p 1883 -q 2 -F '%I %t qos=%q retain=%r payload=%p' -t 'home/iodev/node/config' -t 'home/iodev/node/config/result' -t 'home/iodev/node/response' -t 'home/iodev/node/availability'
+   ```
+
+   In another terminal, wait for the subscriber to connect, then:
+
+   ```sh
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/get -n
+   mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/div_hi_1205 -t home/iodev/node/div_lo_1205 -C 1 -W 3
+   ```
+
+   The second command should time out without a message. If it receives a retained command, stop. Check `original.json` before proceeding. The ADC topic may already contain an old retained value.
+2. Start this continuous timestamped observer **before** sending any D19 command. Keep it running through the test, record the initial retained flag and distinguish it from later live deliveries (`retain=0` at an MQTT 3.1.1 live subscriber).
+
+   ```sh
+   mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -F '%I %t qos=%q retain=%r payload=%p' -t home/iodev/node/div_adc_1205
+   ```
+
+   Send the fixture map, wait for success, get and compare it, then explicitly reboot and wait for `response OK`, availability 0/1 and a live ADC publication. D23 starts low; do not send it a command.
+
+   ```sh
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/set -m '{"version":1,"scan_interval_ms":20,"pins":{"D19":{"function":"digital_output","name":"div_hi_1205","initial_value":0},"D23":{"function":"digital_output","name":"div_lo_1205","initial_value":0},"D34":{"function":"adc","name":"div_adc_1205","median_length":1,"average_length":1}}}'
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/get -n
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/request -m reboot
+   ```
+
+3. With the observer running on the same host clock, issue the commands individually. Timestamp each command and, for each change of level, wait for a corresponding **live** ADC observation and record it before proceeding; take a separate fresh retained reading after each settled level. The initial command of 0 repeats the startup level, so a new publication is not guaranteed: use the post-reboot live reading for the starting low and do not treat a retained zero alone as evidence of a new sample. Expect a repeatable relative low → higher → low pattern, not a calibrated voltage or a particular raw value. A timeout, missing transition or contradictory reading is a failure/inconclusive observation, not a pass.
+
+   ```sh
+   printf '%s command D19=0\n' "$(date -Is)"; mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/div_hi_1205 -m 0
+   printf '%s command D19=1\n' "$(date -Is)"; mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/div_hi_1205 -m 1
+   printf '%s command D19=0\n' "$(date -Is)"; mosquitto_pub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/div_hi_1205 -m 0
+   ```
+
+   Repeat the high/low pair and record all command and publication timestamps. After each settled level, run this separately; the fresh subscriber must report `retain=1`, but the value alone is not evidence that a new publication occurred:
+
+   ```sh
+   mosquitto_sub -h 192.168.77.1 -p 1883 -q 1 -t home/iodev/node/div_adc_1205 -F '%I qos=%q retain=%r payload=%p' -C 1 -W 10
+   ```
+
+   Trace order and relative readings do not independently measure output voltage or prove uninterrupted sampling. If needed, use an appropriate probe; do not claim a precise command-to-sample latency without accounting for transport, queueing and clock resolution.
+4. On success **or failure**, restore `original.json` with `config/set`, wait for success, read it back, explicitly reboot, and verify `config/get` again after online. If communication fails, keep the wiring safe and recover through the serial console before retrying restoration; report any failure. Stop observers, power off before disconnecting the fixture, and leave retained topics for the broker owner.
+
+   ```sh
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/set -f original.json
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/get -n
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/request -m reboot
+   mosquitto_pub -h 192.168.77.1 -p 1883 -q 2 -t home/iodev/node/config/get -n
+   ```
+
+For digital loopback use separate configurations: one of D19/D23 is a digital output initially 0, the other a digital input with `pull: none` and `debounce_scans: 2`; leave D34 unconfigured. Reboot after each replacement, command output 1/0 and compare live and fresh retained input values, then swap functions only via a new map and reboot. The previous run passed both directions; it did not measure debounce timing.
 
 ### Remote management smoke test
 

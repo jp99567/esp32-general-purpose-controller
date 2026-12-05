@@ -794,7 +794,7 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 Gate (PLAN §9): all previous gates pass on real target; measured scan timing, heap/stack usage, firmware size, known limitations and reproducible test steps recorded. Host tests alone are not hardware validation.
 
 ### M6.1 Integration test plan and reproducible procedures
-- **Status:** In progress
+- **Status:** Pending (partially prepared; paused for user-directed M6.7 draft)
 - **Depends:** M5.7
 - **Acceptance:** a written test plan (in-repo) listing each test, setup, steps, pass/fail criteria and where results are recorded; steps are executable by a person with the board and a broker.
 - **Verify at:** R
@@ -844,11 +844,11 @@ Gate (PLAN §9): all previous gates pass on real target; measured scan timing, h
 - **Evidence:** —
 
 ### M6.7 Release documentation
-- **Status:** Pending
+- **Status:** Pending (early draft prepared; target and release coverage pending)
 - **Depends:** M6.6
 - **Acceptance:** `README.md`/docs cover commissioning, JSON schema with examples, MQTT topic contract, command syntax, electrical limits (3.3 V logic, ADC range, strapping pins, startup states), recovery procedures, known limitations (including the 10 ms scan-interval granularity and the round-up rule, C-038; the name and size limits, C-039, C-041; the reserved boot-strap pins and the `D4` policy, C-042) and the retained-output behavior; each example validated against the implementation.
 - **Verify at:** T
-- **Evidence:** —
+- **Evidence (2026-12-05, reviewed / host-tested, partial):** The user requested the draft before M6.6 (D-006). `docs/operator-guide.md` documents the current serial commands, MQTT contract, schema, worked sequence, electrical limits and recovery; README links it and describes the confirmed divider, the earlier mixed results and the separately authorized timestamped ADC follow-up. Reviewed examples against the console, settings, configuration, board and MQTT implementation. A session-only C++ harness compiled `components/app_config/app_config.cpp` against the real cJSON and accepted the guide's complete JSON and README divider map; a session-only Python checker ran `bash -n` on 12 guide/divider shell blocks (5 guide and 7 README). `ctest --test-dir host_test/build --output-on-failure -R '^(test_local_console|test_mqtt_settings|test_wifi_credentials|test_config|test_mqtt_logic|test_mqtt_transport)$'` passed 6/6 existing entries; `git diff --check` passed. No firmware, SDK, target state, network or credentials were changed. **Hardware-verified:** prior evidence is linked, but neither the complete guide workflow nor the new timestamped follow-up was run; the latter awaits separate authorization. M6.6, M6.7 target acceptance and the M6.8 final gate remain open.
 
 ### M6.8 Final gate review
 - **Status:** Pending
