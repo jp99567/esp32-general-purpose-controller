@@ -60,3 +60,21 @@ def test_paho_reason_code_value_and_subscription_mid_are_supported():
 
     assert _reason_code_value(ReasonCode()) == 2
     assert _reason_code_value(2) == 2
+
+
+def test_target_can_change_between_operations():
+    node1 = make_topics("home", "node1")
+    node2 = make_topics("home", "node2")
+    fake = FakeTransport()
+    protocol = ManagementProtocol(node1, fake.publish, fake.subscribe)
+
+    protocol.begin("read")
+    protocol.subscription_granted(node1.config, 2)
+    protocol.subscription_granted(node1.config_result, 2)
+    assert fake.published[-1][0] == node1.config_get
+    assert protocol.message(node1.config, b'{"version":1}') == {"version": 1}
+
+    protocol.set_topics(node2)
+    protocol.begin("save", b'{"version":1}')
+    protocol.subscription_granted(node2.config_result, 2)
+    assert fake.published[-1][0] == node2.config_set

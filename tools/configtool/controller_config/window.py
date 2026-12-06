@@ -51,23 +51,29 @@ class MqttQtWorker(QObject):
         except Exception as exc:  # surfaced to the UI, never silently ignored
             self.failed.emit(str(exc))
 
-    @Slot()
-    def read(self) -> None:
+    def _set_target(self, base: str, station: str) -> None:
+        self.worker.set_topics(make_topics(base, station))
+
+    @Slot(str, str)
+    def read(self, base: str, station: str) -> None:
         try:
+            self._set_target(base, station)
             self.worker.read()
         except Exception as exc:
             self.failed.emit(str(exc))
 
-    @Slot(bytes)
-    def save(self, payload: bytes) -> None:
+    @Slot(str, str, bytes)
+    def save(self, base: str, station: str, payload: bytes) -> None:
         try:
+            self._set_target(base, station)
             self.worker.save(payload)
         except Exception as exc:
             self.failed.emit(str(exc))
 
-    @Slot()
-    def reboot(self) -> None:
+    @Slot(str, str)
+    def reboot(self, base: str, station: str) -> None:
         try:
+            self._set_target(base, station)
             self.worker.reboot()
         except Exception as exc:
             self.failed.emit(str(exc))
@@ -78,9 +84,9 @@ class MqttQtWorker(QObject):
 
 
 class ConfigWindow(QMainWindow):
-    mqtt_read_request = Signal()
-    mqtt_save_request = Signal(bytes)
-    mqtt_reboot_request = Signal()
+    mqtt_read_request = Signal(str, str)
+    mqtt_save_request = Signal(str, str, bytes)
+    mqtt_reboot_request = Signal(str, str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -353,7 +359,7 @@ class ConfigWindow(QMainWindow):
 
     def read_config(self) -> None:
         if self.mqtt_worker:
-            self.mqtt_read_request.emit()
+            self.mqtt_read_request.emit(self.base_path.text(), self.station.text())
 
     def send_config(self) -> None:
         if not self.mqtt_worker:
@@ -362,14 +368,15 @@ class ConfigWindow(QMainWindow):
                                       f"Send the full pin map to {self.station.text()}?")
         if answer == QMessageBox.Yes:
             try:
-                self.mqtt_save_request.emit(serialize(parse_json(serialize(self.config))).encode("utf-8"))
+                payload = serialize(parse_json(serialize(self.config))).encode("utf-8")
+                self.mqtt_save_request.emit(self.base_path.text(), self.station.text(), payload)
             except ParseError as exc:
                 QMessageBox.warning(self, "Send failed", str(exc))
 
     def reboot_controller(self) -> None:
         if self.mqtt_worker and QMessageBox.question(self, "Reboot controller",
                                                      f"Reboot {self.station.text()} now?") == QMessageBox.Yes:
-            self.mqtt_reboot_request.emit()
+            self.mqtt_reboot_request.emit(self.base_path.text(), self.station.text())
 
     def _mqtt_event(self, kind: str, value: object) -> None:
         if kind == "result" and isinstance(value, dict) and value.get("version") == 1:

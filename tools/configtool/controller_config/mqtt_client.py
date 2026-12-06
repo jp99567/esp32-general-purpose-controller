@@ -58,6 +58,11 @@ class ManagementProtocol:
         self._pending_subscriptions: set[str] = set()
         self._payload = b""
 
+    def set_topics(self, topics: Topics) -> None:
+        if self.operation is not None:
+            raise RuntimeError("cannot change MQTT target during an operation")
+        self.topics = topics
+
     def begin(self, operation: str, payload: bytes = b"") -> None:
         if self.operation is not None:
             raise RuntimeError("an MQTT operation is already in flight")
@@ -154,6 +159,10 @@ class PahoManagementWorker:
         self.client.on_disconnect = self._disconnected
         self.client.on_message = self._message
         self.client.on_subscribe = self._subscribed
+
+    def set_topics(self, topics: Topics) -> None:
+        self.protocol.set_topics(topics)
+        self.topics = topics
 
     def connect(self) -> None:
         self.client.connect(self.host, self.port)
