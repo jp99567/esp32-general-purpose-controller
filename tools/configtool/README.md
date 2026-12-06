@@ -21,6 +21,10 @@ successful connection; a base path and station are stored when used for a read,
 send, or reboot action. TLS uses certificate and hostname verification; the
 password is kept in memory and is never part of a configuration export.
 
+Read stored config waits up to 5 seconds for the controller configuration
+reply. The MQTT management controls are disabled during this wait; a timeout
+shows an error and re-enables the controls without retrying automatically.
+
 ## Tests
 
 ```sh
