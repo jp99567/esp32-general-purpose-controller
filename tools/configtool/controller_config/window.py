@@ -38,6 +38,7 @@ SETTINGS_ORGANIZATION = "jp99567"
 SETTINGS_APPLICATION = "ESP32 Controller Configuration"
 BROKER_HOST_HISTORY_KEY = "mqtt/broker_hosts"
 STATION_HISTORY_KEY = "mqtt/stations"
+BASE_PATH_HISTORY_KEY = "mqtt/base_paths"
 
 
 class MqttQtWorker(QObject):
@@ -163,7 +164,7 @@ class ConfigWindow(QMainWindow):
         self.port.setRange(1, 65535)
         self.port.setValue(1883)
         self.station = self._history_combo(STATION_HISTORY_KEY, "node")
-        self.base_path = QLineEdit("home")
+        self.base_path = self._history_combo(BASE_PATH_HISTORY_KEY, "home")
         self.username = QLineEdit()
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.Password)
@@ -382,7 +383,7 @@ class ConfigWindow(QMainWindow):
             return
         self.thread = QThread(self)
         self.mqtt_worker = MqttQtWorker(self.host.currentText(), self.port.value(), self.tls.currentIndex() == 1,
-                                        self.base_path.text(), self.station.currentText(), self.username.text(),
+                                        self.base_path.currentText(), self.station.currentText(), self.username.text(),
                                         self.password.text(), self.ca_file.text())
         self.mqtt_worker.moveToThread(self.thread)
         self.mqtt_worker.event.connect(self._mqtt_event)
@@ -395,13 +396,13 @@ class ConfigWindow(QMainWindow):
 
     def read_config(self) -> None:
         if self.mqtt_worker:
-            base, station = self.base_path.text(), self.station.currentText()
+            base, station = self.base_path.currentText(), self.station.currentText()
             try:
                 make_topics(base, station)
             except ValueError as exc:
                 self.status.setText(f"MQTT error: {exc}")
                 return
-            self._remember(STATION_HISTORY_KEY, station, self.station)
+            self._remember_operation_values(base, station)
             self.mqtt_read_request.emit(base, station)
 
     def send_config(self) -> None:
@@ -411,10 +412,10 @@ class ConfigWindow(QMainWindow):
                                       f"Send the full pin map to {self.station.currentText()}?")
         if answer == QMessageBox.Yes:
             try:
-                base, station = self.base_path.text(), self.station.currentText()
+                base, station = self.base_path.currentText(), self.station.currentText()
                 make_topics(base, station)
                 payload = serialize(parse_json(serialize(self.config))).encode("utf-8")
-                self._remember(STATION_HISTORY_KEY, station, self.station)
+                self._remember_operation_values(base, station)
                 self.mqtt_save_request.emit(base, station, payload)
             except (ParseError, ValueError) as exc:
                 QMessageBox.warning(self, "Send failed", str(exc))
@@ -422,14 +423,18 @@ class ConfigWindow(QMainWindow):
     def reboot_controller(self) -> None:
         if self.mqtt_worker and QMessageBox.question(self, "Reboot controller",
                                                      f"Reboot {self.station.currentText()} now?") == QMessageBox.Yes:
-            base, station = self.base_path.text(), self.station.currentText()
+            base, station = self.base_path.currentText(), self.station.currentText()
             try:
                 make_topics(base, station)
             except ValueError as exc:
                 self.status.setText(f"MQTT error: {exc}")
                 return
-            self._remember(STATION_HISTORY_KEY, station, self.station)
+            self._remember_operation_values(base, station)
             self.mqtt_reboot_request.emit(base, station)
+
+    def _remember_operation_values(self, base: str, station: str) -> None:
+        self._remember(BASE_PATH_HISTORY_KEY, base, self.base_path)
+        self._remember(STATION_HISTORY_KEY, station, self.station)
 
     def _mqtt_event(self, kind: str, value: object) -> None:
         if kind == "connected" and self.mqtt_worker is not None:
