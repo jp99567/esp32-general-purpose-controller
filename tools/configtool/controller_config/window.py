@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtCore import QObject, QSettings, QThread, Signal, Slot
 from PySide6.QtGui import QClipboard
 from PySide6.QtWidgets import (
     QApplication,
@@ -32,6 +32,12 @@ from PySide6.QtWidgets import (
 from .board import PINS, Function, Pull, allowed_functions
 from .config import Configuration, ParseError, PinConfig, parse_json, serialize
 from .mqtt_client import PahoManagementWorker, make_topics
+from .settings import HISTORY_LIMIT, updated_history
+
+SETTINGS_ORGANIZATION = "jp99567"
+SETTINGS_APPLICATION = "ESP32 Controller Configuration"
+BROKER_HOST_HISTORY_KEY = "mqtt/broker_hosts"
+STATION_HISTORY_KEY = "mqtt/stations"
 
 
 class MqttQtWorker(QObject):
@@ -97,6 +103,7 @@ class ConfigWindow(QMainWindow):
         self.path: Path | None = None
         self.thread: QThread | None = None
         self.mqtt_worker: MqttQtWorker | None = None
+        self.settings = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
         self._build_ui()
         self._refresh_all()
 
@@ -151,11 +158,11 @@ class ConfigWindow(QMainWindow):
         right_layout.addWidget(self.preview)
         mqtt_box = QGroupBox("MQTT management (optional)")
         mqtt = QGridLayout(mqtt_box)
-        self.host = QLineEdit()
+        self.host = self._history_combo(BROKER_HOST_HISTORY_KEY)
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(1883)
-        self.station = QLineEdit("node")
+        self.station = self._history_combo(STATION_HISTORY_KEY, "node")
         self.base_path = QLineEdit("home")
         self.username = QLineEdit()
         self.password = QLineEdit()
@@ -188,6 +195,35 @@ class ConfigWindow(QMainWindow):
         splitter.addWidget(right)
         main.addWidget(splitter, 1)
         self.setCentralWidget(root)
+
+    def _history_combo(self, key: str, default: str = "") -> QComboBox:
+        combo = QComboBox()
+        combo.setEditable(True)
+        combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        values = self._read_history(key)
+        combo.addItems(values)
+        if values:
+            combo.setCurrentIndex(0)
+        else:
+            combo.setEditText(default)
+        return combo
+
+    def _read_history(self, key: str) -> list[str]:
+        values = self.settings.value(key, [], type=list)
+        if isinstance(values, str):
+            values = [values]
+        return [str(value) for value in values[:HISTORY_LIMIT] if str(value).strip()]
+
+    def _remember(self, key: str, value: str, combo: QComboBox | None = None) -> None:
+        values = updated_history(self._read_history(key), value)
+        self.settings.setValue(key, values)
+        self.settings.sync()
+        if combo is not None:
+            combo.blockSignals(True)
+            combo.clear()
+            combo.addItems(values)
+            combo.setCurrentText(value)
+            combo.blockSignals(False)
 
     def _settings_changed(self) -> None:
         self.config.scan_interval_ms = self.scan.value()
@@ -345,8 +381,8 @@ class ConfigWindow(QMainWindow):
         if self.mqtt_worker:
             return
         self.thread = QThread(self)
-        self.mqtt_worker = MqttQtWorker(self.host.text(), self.port.value(), self.tls.currentIndex() == 1,
-                                        self.base_path.text(), self.station.text(), self.username.text(),
+        self.mqtt_worker = MqttQtWorker(self.host.currentText(), self.port.value(), self.tls.currentIndex() == 1,
+                                        self.base_path.text(), self.station.currentText(), self.username.text(),
                                         self.password.text(), self.ca_file.text())
         self.mqtt_worker.moveToThread(self.thread)
         self.mqtt_worker.event.connect(self._mqtt_event)
@@ -359,26 +395,45 @@ class ConfigWindow(QMainWindow):
 
     def read_config(self) -> None:
         if self.mqtt_worker:
-            self.mqtt_read_request.emit(self.base_path.text(), self.station.text())
+            base, station = self.base_path.text(), self.station.currentText()
+            try:
+                make_topics(base, station)
+            except ValueError as exc:
+                self.status.setText(f"MQTT error: {exc}")
+                return
+            self._remember(STATION_HISTORY_KEY, station, self.station)
+            self.mqtt_read_request.emit(base, station)
 
     def send_config(self) -> None:
         if not self.mqtt_worker:
             return
         answer = QMessageBox.question(self, "Replace controller configuration",
-                                      f"Send the full pin map to {self.station.text()}?")
+                                      f"Send the full pin map to {self.station.currentText()}?")
         if answer == QMessageBox.Yes:
             try:
+                base, station = self.base_path.text(), self.station.currentText()
+                make_topics(base, station)
                 payload = serialize(parse_json(serialize(self.config))).encode("utf-8")
-                self.mqtt_save_request.emit(self.base_path.text(), self.station.text(), payload)
-            except ParseError as exc:
+                self._remember(STATION_HISTORY_KEY, station, self.station)
+                self.mqtt_save_request.emit(base, station, payload)
+            except (ParseError, ValueError) as exc:
                 QMessageBox.warning(self, "Send failed", str(exc))
 
     def reboot_controller(self) -> None:
         if self.mqtt_worker and QMessageBox.question(self, "Reboot controller",
-                                                     f"Reboot {self.station.text()} now?") == QMessageBox.Yes:
-            self.mqtt_reboot_request.emit(self.base_path.text(), self.station.text())
+                                                     f"Reboot {self.station.currentText()} now?") == QMessageBox.Yes:
+            base, station = self.base_path.text(), self.station.currentText()
+            try:
+                make_topics(base, station)
+            except ValueError as exc:
+                self.status.setText(f"MQTT error: {exc}")
+                return
+            self._remember(STATION_HISTORY_KEY, station, self.station)
+            self.mqtt_reboot_request.emit(base, station)
 
     def _mqtt_event(self, kind: str, value: object) -> None:
+        if kind == "connected" and self.mqtt_worker is not None:
+            self._remember(BROKER_HOST_HISTORY_KEY, self.mqtt_worker.host, self.host)
         if kind == "result" and isinstance(value, dict) and value.get("version") == 1:
             try:
                 self.config = parse_json(json.dumps(value))
@@ -390,6 +445,8 @@ class ConfigWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication([])
+    app.setOrganizationName(SETTINGS_ORGANIZATION)
+    app.setApplicationName(SETTINGS_APPLICATION)
     window = ConfigWindow()
     window.show()
     return app.exec()

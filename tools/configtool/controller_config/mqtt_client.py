@@ -173,7 +173,10 @@ class PahoManagementWorker:
         self.client.disconnect()
 
     def _connected(self, _client: Any, _userdata: Any, _flags: Any, reason_code: Any, _properties: Any = None) -> None:
-        self.on_event("connected", reason_code)
+        if _reason_code_value(reason_code) == 0:
+            self.on_event("connected", reason_code)
+        else:
+            self.on_event("error", f"MQTT connection failed: {reason_code}")
 
     def _disconnected(self, _client: Any, _userdata: Any, _disconnect_flags: Any, reason_code: Any, _properties: Any = None) -> None:
         self.protocol.timeout_or_disconnect()

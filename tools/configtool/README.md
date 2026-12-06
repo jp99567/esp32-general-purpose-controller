@@ -14,9 +14,12 @@ python -m pip install -e '.[test]'
 esp32-configtool
 ```
 
-The broker host, station, base path, credentials, and optional CA file are
-entered in the window. TLS uses certificate and hostname verification; the
-password is kept in memory and is never part of a configuration export.
+The broker host and station are editable history fields. The application stores
+up to 10 unique recent values using the platform's standard Qt application
+settings. A broker host is stored only after a successful connection; a station
+is stored when used for a read, send, or reboot action. TLS uses certificate
+and hostname verification; the password is kept in memory and is never part of
+a configuration export.
 
 ## Tests
 

@@ -1,4 +1,5 @@
 from controller_config.mqtt_client import ManagementProtocol, _reason_code_value, make_topics
+from controller_config.settings import updated_history
 
 
 class FakeTransport:
@@ -78,3 +79,10 @@ def test_target_can_change_between_operations():
     protocol.begin("save", b'{"version":1}')
     protocol.subscription_granted(node2.config_result, 2)
     assert fake.published[-1][0] == node2.config_set
+
+
+def test_history_is_unique_newest_first_and_limited():
+    values = [f"item{i}" for i in range(10)]
+    assert updated_history(values, "item5") == ["item5", "item0", "item1", "item2", "item3", "item4", "item6", "item7", "item8", "item9"]
+    assert updated_history(values, "new") == ["new", *values[:-1]]
+    assert updated_history(values, "  ") == values
