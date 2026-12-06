@@ -42,6 +42,7 @@ def test_read_shared_result_and_delayed_reply_are_safe():
     protocol.begin("save", b"{}")
     protocol.timeout_or_disconnect()
     assert protocol.outcome == "Unknown"
+    assert protocol.operation is None
     protocol.begin("read")
     assert protocol.operation == "read"
 

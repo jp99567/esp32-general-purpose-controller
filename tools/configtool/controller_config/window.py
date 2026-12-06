@@ -88,9 +88,10 @@ class MqttQtWorker(QObject):
             self.failed.emit(str(exc))
 
     @Slot()
-    def timeout_read(self) -> None:
+    def timeout_operation(self) -> None:
+        operation = self.worker.protocol.operation
         self.worker.protocol.timeout_or_disconnect()
-        self.event.emit("timeout", "Timed out waiting for stored configuration")
+        self.event.emit("timeout", operation)
 
     @Slot()
     def close(self) -> None:
@@ -101,7 +102,7 @@ class ConfigWindow(QMainWindow):
     mqtt_read_request = Signal(str, str)
     mqtt_save_request = Signal(str, str, bytes)
     mqtt_reboot_request = Signal(str, str)
-    mqtt_read_timeout = Signal()
+    mqtt_operation_timeout = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -113,10 +114,10 @@ class ConfigWindow(QMainWindow):
         self.thread: QThread | None = None
         self.mqtt_worker: MqttQtWorker | None = None
         self.settings = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
-        self.read_timeout = QTimer(self)
-        self.read_timeout.setSingleShot(True)
-        self.read_timeout.setInterval(CONFIG_READ_TIMEOUT_MS)
-        self.read_timeout.timeout.connect(self._read_timed_out)
+        self.operation_timeout = QTimer(self)
+        self.operation_timeout.setSingleShot(True)
+        self.operation_timeout.setInterval(CONFIG_READ_TIMEOUT_MS)
+        self.operation_timeout.timeout.connect(self._operation_timed_out)
         self._build_ui()
         self._refresh_all()
 
@@ -403,7 +404,7 @@ class ConfigWindow(QMainWindow):
         self.mqtt_read_request.connect(self.mqtt_worker.read)
         self.mqtt_save_request.connect(self.mqtt_worker.save)
         self.mqtt_reboot_request.connect(self.mqtt_worker.reboot)
-        self.mqtt_read_timeout.connect(self.mqtt_worker.timeout_read)
+        self.mqtt_operation_timeout.connect(self.mqtt_worker.timeout_operation)
         self.thread.started.connect(self.mqtt_worker.connect_broker)
         self.thread.start()
 
@@ -417,7 +418,7 @@ class ConfigWindow(QMainWindow):
                 return
             self._remember_operation_values(base, station)
             self.mqtt_box.setEnabled(False)
-            self.read_timeout.start()
+            self.operation_timeout.start()
             self.mqtt_read_request.emit(base, station)
 
     def send_config(self) -> None:
@@ -431,6 +432,8 @@ class ConfigWindow(QMainWindow):
                 make_topics(base, station)
                 payload = serialize(parse_json(serialize(self.config))).encode("utf-8")
                 self._remember_operation_values(base, station)
+                self.mqtt_box.setEnabled(False)
+                self.operation_timeout.start()
                 self.mqtt_save_request.emit(base, station, payload)
             except (ParseError, ValueError) as exc:
                 QMessageBox.warning(self, "Send failed", str(exc))
@@ -445,27 +448,32 @@ class ConfigWindow(QMainWindow):
                 self.status.setText(f"MQTT error: {exc}")
                 return
             self._remember_operation_values(base, station)
+            self.mqtt_box.setEnabled(False)
+            self.operation_timeout.start()
             self.mqtt_reboot_request.emit(base, station)
 
     def _remember_operation_values(self, base: str, station: str) -> None:
         self._remember(BASE_PATH_HISTORY_KEY, base, self.base_path)
         self._remember(STATION_HISTORY_KEY, station, self.station)
 
-    def _read_timed_out(self) -> None:
+    def _operation_timed_out(self) -> None:
         if self.mqtt_worker is not None:
-            self.mqtt_read_timeout.emit()
+            self.mqtt_operation_timeout.emit()
 
     def _mqtt_failed(self, error: str) -> None:
-        self.read_timeout.stop()
+        self.operation_timeout.stop()
         self.mqtt_box.setEnabled(True)
         self.status.setText(f"MQTT error: {error}")
 
     def _mqtt_event(self, kind: str, value: object) -> None:
         if kind in ("result", "error", "disconnected", "timeout"):
-            self.read_timeout.stop()
+            self.operation_timeout.stop()
             self.mqtt_box.setEnabled(True)
         if kind == "timeout":
-            self.status.setText("MQTT error: timed out waiting for stored configuration (5 seconds)")
+            labels = {"read": "stored configuration", "save": "save confirmation", "reboot": "reboot response"}
+            self.status.setText(
+                f"MQTT error: timed out waiting for {labels.get(value, 'MQTT response')} (5 seconds)"
+            )
             return
         if kind == "connected" and self.mqtt_worker is not None:
             self._remember(BROKER_HOST_HISTORY_KEY, self.mqtt_worker.host, self.host)
