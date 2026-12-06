@@ -267,6 +267,8 @@ class ConfigWindow(QMainWindow):
         if value is None:
             self.config.pins.pop(label, None)
         else:
+            if not isinstance(value, Function):
+                value = Function(value)
             candidate = next(pin for pin in PINS if pin.label == label)
             self.config.pins[label] = PinConfig(value, f"{label.lower()}_{value.value}")
             if value is Function.ADC:

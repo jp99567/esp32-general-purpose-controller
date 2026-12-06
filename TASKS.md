@@ -860,8 +860,9 @@ Gate (PLAN §9): all previous gates pass on real target; measured scan timing, h
 ## Companion tool — `tools/configtool`
 
 ### CT.1 Offline model, editor, and MQTT management
-- **Status:** Implemented (2026-12-05; host-tested, hardware and broker integration pending)
+- **Status:** Implemented (2026-12-06; host-checked, hardware and broker integration pending)
 - **Depends:** Firmware schema and management contract reviewed from merged PR #1 and firmware baseline `7655d9f`.
 - **Acceptance:** Python 3.11+ model with deterministic serializer, firmware-aligned board/schema validation, Qt Widgets editor, Paho MQTT 2.x management operations, fake transport tests, and setup documentation under `tools/configtool/`.
 - **Evidence (2026-12-05, evidence level H):** Added `tools/configtool/controller_config/{board.py,config.py,mqtt_client.py,window.py}`, package metadata, README, and headless tests. `python3 -m compileall -q controller_config tests` and `python3 -m py_compile controller_config/*.py tests/*.py` passed. A local pytest-compatible harness ran all 8 test functions successfully, covering normalization, attenuation, malformed/oversized/duplicate/unknown JSON, board restrictions, names, PWM boundaries and channel limit, deterministic round-trips, exact topics/QoS/non-retention, shared result replies, delayed replies, and Unknown timeout/disconnect handling. `git diff --check` passed.
 - **Not run:** `python3 -m pytest -q` because pytest is not installed; PySide6 is present only with QtCore in this environment, so QtWidgets launch was not executable. No broker simulator or physical ESP32 acceptance was run.
+- **Follow-up evidence (2026-12-06, evidence level H):** `_function_changed` converts string data returned by `QComboBox.currentData()` back to `Function` before accessing `.value`. `python3 -m compileall -q controller_config tests`, `python3 -m py_compile controller_config/*.py tests/*.py`, `git diff --check`, and a direct enum-normalization assertion all passed. This covers PySide/Qt builds that unwrap `str`-backed enums.
