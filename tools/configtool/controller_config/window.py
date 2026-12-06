@@ -48,6 +48,7 @@ class MqttQtWorker(QObject):
     def __init__(self, host: str, port: int, tls: bool, base: str, station: str,
                  username: str, password: str, ca_file: str):
         super().__init__()
+        self.host = host
         self.worker = PahoManagementWorker(host, port, tls, make_topics(base, station), username, password, ca_file)
         self.worker.on_event = lambda kind, value: self.event.emit(kind, value)
 
