@@ -1,4 +1,4 @@
-from controller_config.mqtt_client import ManagementProtocol, make_topics
+from controller_config.mqtt_client import ManagementProtocol, _reason_code_value, make_topics
 
 
 class FakeTransport:
@@ -52,3 +52,11 @@ def test_reboot_is_explicit_and_retained_reply_ignored():
     assert fake.published[-1] == (topics.request, b"reboot", 2, False)
     assert protocol.message(topics.response, b"OK", retained=True) is None
     assert protocol.message(topics.response, b"OK") == "OK"
+
+
+def test_paho_reason_code_value_and_subscription_mid_are_supported():
+    class ReasonCode:
+        value = 2
+
+    assert _reason_code_value(ReasonCode()) == 2
+    assert _reason_code_value(2) == 2

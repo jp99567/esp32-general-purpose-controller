@@ -14,6 +14,12 @@ except ImportError:  # pragma: no cover - package metadata installs it for runti
     mqtt = None
 
 
+def _reason_code_value(reason_code: Any) -> int:
+    """Return the numeric value from Paho 2.x reason codes and older integers."""
+    value = reason_code if isinstance(reason_code, int) else reason_code.value
+    return int(value)
+
+
 @dataclass(frozen=True)
 class Topics:
     prefix: str
@@ -142,6 +148,7 @@ class PahoManagementWorker:
             self.client.tls_insecure_set(False)
         self.host, self.port = host, port
         self.on_event: Callable[[str, Any], None] = lambda _kind, _value: None
+        self._subscription_topics: dict[int, str] = {}
         self.protocol = ManagementProtocol(topics, self._publish, self._subscribe)
         self.client.on_connect = self._connected
         self.client.on_disconnect = self._disconnected
@@ -170,7 +177,11 @@ class PahoManagementWorker:
         return result
 
     def _subscribe(self, topic: str, qos: int) -> Any:
-        return self.client.subscribe(topic, qos=qos)
+        result, mid = self.client.subscribe(topic, qos=qos)
+        if result != mqtt.MQTT_ERR_SUCCESS:
+            raise RuntimeError(f"subscribe failed: {result}")
+        self._subscription_topics[mid] = topic
+        return result, mid
 
     def _message(self, _client: Any, _userdata: Any, message: Any) -> None:
         result = self.protocol.message(message.topic, bytes(message.payload), bool(message.retain))
@@ -178,14 +189,18 @@ class PahoManagementWorker:
             self.on_event("result", result)
 
     def _subscribed(self, _client: Any, _userdata: Any, _mid: int, reason_codes: Any, _properties: Any = None) -> None:
+        topic = self._subscription_topics.pop(_mid, None)
+        if topic is None:
+            self.on_event("error", f"subscription acknowledgment has unknown message id {_mid}")
+            return
         for reason_code in reason_codes:
-            topic = next((candidate for candidate in (self.topics.config, self.topics.config_result, self.topics.response)
-                          if candidate in self.protocol._pending_subscriptions), None)
             if topic is not None:
                 try:
-                    self.protocol.subscription_granted(topic, int(reason_code))
+                    self.protocol.subscription_granted(topic, _reason_code_value(reason_code))
                 except RuntimeError as exc:
                     self.on_event("error", str(exc))
+                except (AttributeError, TypeError, ValueError) as exc:
+                    self.on_event("error", f"invalid subscription reason code: {exc}")
 
     def read(self) -> None:
         self.protocol.begin("read")
