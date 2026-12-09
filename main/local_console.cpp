@@ -16,6 +16,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
+#include "build_metadata.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -33,7 +34,7 @@ bool restart_requested = false;
 
 const char *known_command(const char *text)
 {
-    for (const char *name : {"help", "status", "reboot", "flush_all", "wifi_reset", "wifi_set", "mqtt_get", "mqtt_set"})
+    for (const char *name : {"help", "version", "status", "reboot", "flush_all", "wifi_reset", "wifi_set", "mqtt_get", "mqtt_set"})
         if (std::strcmp(text, name) == 0) return name;
     return "unknown";
 }
@@ -64,6 +65,13 @@ int status(int argc, char **)
     if (argc != 1) return failure("invalid arguments");
     const auto result = shared_command("status");
     std::printf("%s\n", result.response.c_str());
+    return 0;
+}
+
+int version(int argc, char **)
+{
+    if (argc != 1) return failure("invalid arguments");
+    std::printf("%s\n", APP_BUILD_METADATA);
     return 0;
 }
 
@@ -273,7 +281,9 @@ CommandResult shared_command(std::string_view text)
     if (argc == 0 || argc >= 31) return {"ERROR invalid command", false};
     if (argc != 1) return {"ERROR invalid arguments", false};
     if (std::strcmp(argv[0], "help") == 0)
-        return {"help | status | reboot | flush_all | wifi_reset | wifi_set SSID PASSWORD | mqtt_get | mqtt_set --uri URI --base-path PATH --station NAME [--username USER] [--password PASSWORD]\nOK", false, "help"};
+        return {"help | version | status | reboot | flush_all | wifi_reset | wifi_set SSID PASSWORD | mqtt_get | mqtt_set --uri URI --base-path PATH --station NAME [--username USER] [--password PASSWORD]\nOK", false, "help"};
+    if (std::strcmp(argv[0], "version") == 0)
+        return {APP_BUILD_METADATA, false, "version"};
     if (std::strcmp(argv[0], "status") == 0)
         return {std::string("Wi-Fi: ") + wifi_lifecycle::status() + "; MQTT settings: " +
                 (active_settings_available ? "loaded at startup" : "unavailable at startup") + "\nOK", false, "status"};
@@ -298,6 +308,7 @@ esp_err_t start()
     esp_err_t err = esp_console_init(&config);
     if (err != ESP_OK) return err;
     if ((err = add("help", "List commands", help)) != ESP_OK ||
+        (err = add("version", "Show firmware version and build time", version)) != ESP_OK ||
         (err = add("status", "Show status", status)) != ESP_OK ||
         (err = add("reboot", "Restart device", reboot)) != ESP_OK ||
         (err = add("flush_all", "Publish input snapshots", flush_all)) != ESP_OK ||

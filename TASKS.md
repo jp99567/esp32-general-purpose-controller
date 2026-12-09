@@ -780,6 +780,18 @@ Gate (PLAN §9): empty device remotely configurable; invalid JSON rejected witho
 - **Verify at:** T
 - **Evidence (2026-12-05, host-tested / target-built):** `host_test/run.sh` passed 47/47 entries and `idf.py build` passed after activating ESP-IDF v6.1.1; fake retained request is rejected without changing storage. Actual broker retained delivery and QoS/retain flags remain pending; MQTT 3.1.1 live-forwarded retained requests may have the retain flag cleared.
 
+### M5.8 Build metadata `version` command
+- **Status:** Implemented
+- **Depends:** M5.3
+- **Decisions:** C-053
+- **Acceptance:**
+  - `version` is available on the serial console and MQTT `request`/`response` path through the shared command processor.
+  - CMake configuration captures `echo $(git describe --tags --always --dirty) $(date +%c)` from the source checkout and embeds the resulting one-line string in the firmware.
+  - The command returns the embedded string unchanged and performs no runtime Git, clock, timezone or formatting work.
+  - Help output lists `version`; malformed arguments are rejected using existing command rules.
+- **Verify at:** H
+- **Evidence (2026-12-09, host-tested / target-built):** `test_local_console` passed after adding shared and serial `version` coverage; the complete host suite passed 47/47 CTest entries. `idf.py reconfigure && idf.py build` and a subsequent `idf.py build` passed with ESP-IDF v6.1.1. Hardware execution was not performed.
+
 ### M5.7 M5 gate review
 - **Status:** Pending
 - **Depends:** M5.1–M5.6

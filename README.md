@@ -74,7 +74,7 @@ idf.py -p /dev/ttyUSB0 monitor    # exit with Ctrl+]
 
 Observed (user manual check, M0.7): ESP-IDF v6.1.1 second-stage bootloader, partition table `nvs / phy_init / factory`, `APP: wroom_io_controller starting (ESP-IDF v6.1.1)`, then the console banner and the `esp> ` prompt. Typing `help` prints the help command's usage text; an unknown command prints `Unrecognized command`. Line editing and command history work. `idf.py -p /dev/ttyUSB0 flash monitor` combines both steps.
 
-Console (M3.3/M3.4): UART0 at 115200 baud; `help`, `status`, `reboot`, `flush_all`, `wifi_reset`, `wifi_set`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
+Console (M3.3/M3.4): UART0 at 115200 baud; `help`, `version`, `status`, `reboot`, `flush_all`, `wifi_reset`, `wifi_set`, `mqtt_get`, and `mqtt_set` are registered with `esp_console`. Input is deliberately **not echoed**, has no history or cursor editing, and supports backspace before overflow. Disable local echo and terminal logging when entering secrets. Lines over 1,024 bytes or with invalid characters are rejected in full; after UART overflow/error, the next line boundary is discarded to resynchronize. The console uses a 4 KiB RX buffer and bounded event queue. Quoted arguments use double quotes and backslash escapes for space, quote and backslash.
 
 ```
 help
@@ -83,6 +83,8 @@ mqtt_set --uri mqtt://broker.example:1883 --base-path home/floor --station stati
 mqtt_get
 reboot
 ```
+
+`version` is available on both the serial console and MQTT management request path. It returns the exact one-line string captured during the CMake configure step: the Git description from `git describe --tags --always --dirty`, followed by the build machine's local `date +%c` output. No timezone is added and the value is intentionally not refreshed at runtime.
 
 Optional `--username USER` and `--password PASSWORD` are set together with the other settings, not logged or echoed. `mqtt_get` redacts the URI as well as credentials; it shows the stored base path and station. URI schemes and field limits are in `DECISIONS.md` P-020. Settings are stored separately as `mqtt_cfg/settings` in NVS and loaded at startup; replacements require `reboot`. NVS encryption is not enabled by these commands; protect the board and use encrypted NVS where appropriate. `mqtt_set` changes NVS, so do not run it during a preservation-only check without explicit authorization.
 

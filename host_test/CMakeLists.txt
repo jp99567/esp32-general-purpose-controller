@@ -86,6 +86,7 @@ add_host_test(test_local_console test_local_console.cpp ${CMAKE_CURRENT_LIST_DIR
               ${CMAKE_CURRENT_LIST_DIR}/../main/mqtt_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/app_config.cpp
               $ENV{IDF_PATH}/components/console/split_argv.c)
 target_include_directories(test_local_console PRIVATE ${CMAKE_CURRENT_LIST_DIR}/fake_console_idf ${CMAKE_CURRENT_LIST_DIR}/fake_idf
+                           ${CMAKE_CURRENT_LIST_DIR}/fake_build_metadata
                            ${CMAKE_CURRENT_LIST_DIR}/../components/config_store/include ${CMAKE_CURRENT_LIST_DIR}/../components/app_config/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/board/include ${CMAKE_CURRENT_LIST_DIR}/../components/block_filter/include
                            ${CMAKE_CURRENT_LIST_DIR}/../components/debounce/include)
